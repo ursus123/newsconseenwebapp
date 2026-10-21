@@ -108,6 +108,7 @@ export default function Onboarding() {
   const [selectedType, setSelectedType] = useState("");
   const [workspaceData, setWorkspaceData] = useState({});
   const [workspaceErrors, setWorkspaceErrors] = useState({});
+  const [workspaceError, setWorkspaceError] = useState("");
   const [people, setPeople] = useState([]);
   const [items, setItems] = useState([]);
   const [taskData, setTaskData] = useState({});
@@ -155,46 +156,37 @@ export default function Onboarding() {
     if (!validateWorkspace()) return false;
     setSaving(true);
     try {
-      const trialEnd = new Date();
-      trialEnd.setDate(trialEnd.getDate() + 14);
-      const trialEndsAt = trialEnd.toISOString().split("T")[0];
-
-      const enterprise = await ncClient.entities.Enterprise.create({
-        enterprise_name: workspaceData.org_name,
-        enterprise_type: selectedType,
-        description: workspaceData.purpose || "",
-        country: workspaceData.country,
-        city: workspaceData.city || "",
-        status: "active",
-        operating_status: "open",
-        subscription_tier: "professional",
-        subscription_status: "trial",
-        trial_ends_at: trialEndsAt,
-        created_by: currentUser?.email,
-      });
-
-      await ncClient.entities.Enterprise.update(enterprise.id, { company_id: enterprise.id });
-
-      // company_id/role are server-only (ncClient.auth.updateMe strips them) —
-      // link this founder to their new Enterprise via the verified backend endpoint.
+      setWorkspaceError("");
       const token = await getAccessToken();
-      const linkRes = await fetch(`${RAILWAY_URL}/onboarding/link-company`, {
+      if (!token) throw new Error("Your session expired. Please sign in again.");
+      const response = await fetch(`${RAILWAY_URL}/onboarding/workspace`, {
         method: "POST",
-        headers: { ...API_HEADERS, "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ enterprise_id: enterprise.id }),
+        headers: { ...API_HEADERS, "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          enterprise_name: workspaceData.org_name,
+          industry: selectedType,
+          country: workspaceData.country,
+          city: workspaceData.city || "",
+          purpose: workspaceData.purpose || "",
+          full_name: workspaceData.full_name,
+        }),
       });
-      if (!linkRes.ok) throw new Error("Failed to link your account to this workspace");
-
-      await ncClient.auth.updateMe({ full_name: workspaceData.full_name });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = result.detail;
+        throw new Error(typeof detail === "string" ? detail : detail?.message || "Could not save your workspace. Please try again.");
+      }
+      const enterprise = result.enterprise;
+      if (!enterprise?.id || !enterprise?.company_id) throw new Error("Workspace setup returned an incomplete response. Please try again.");
       await refreshUser();
 
-      setCreatedEnterprise({ ...enterprise, company_id: enterprise.id });
+      setCreatedEnterprise(enterprise);
       triggerETL("enterprise");
 
       // Provision: taxonomy + workflows + get AI readiness baseline
       setProvisioning(true);
       try {
-        const result = await provisionTenant(enterprise.id, selectedType, workspaceData.org_name);
+        const result = await provisionTenant(enterprise.company_id, selectedType, workspaceData.org_name);
         if (result) setProvisionResult(result);
       } finally {
         setProvisioning(false);
@@ -203,6 +195,7 @@ export default function Onboarding() {
       return true;
     } catch (e) {
       console.error(e);
+      setWorkspaceError(e.message || "Could not save your workspace. Please try again.");
       return false;
     } finally {
       setSaving(false);
@@ -212,7 +205,7 @@ export default function Onboarding() {
   const saveTeam = async () => {
     if (people.length === 0) return true;
     setSaving(true);
-    const userCtx = { ...currentUser, company_id: createdEnterprise?.id || currentUser?.company_id };
+    const userCtx = { ...currentUser, company_id: createdEnterprise?.company_id || currentUser?.company_id };
     try {
       await Promise.all(people.map((p) =>
         dataService.createRecord("person", {
@@ -221,7 +214,7 @@ export default function Onboarding() {
           primary_role: p.role,
           person_type: p.person_type,
           status: "active",
-          company_id: createdEnterprise?.id,
+          company_id: createdEnterprise?.company_id,
         }, userCtx)
       ));
       return true;
@@ -236,7 +229,7 @@ export default function Onboarding() {
   const saveOfferings = async () => {
     if (items.length === 0) return true;
     setSaving(true);
-    const userCtx = { ...currentUser, company_id: createdEnterprise?.id || currentUser?.company_id };
+    const userCtx = { ...currentUser, company_id: createdEnterprise?.company_id || currentUser?.company_id };
     try {
       const products = items.filter((i) => i._type === "product");
       const services = items.filter((i) => i._type === "service");
@@ -248,7 +241,7 @@ export default function Onboarding() {
             stock_quantity: Number(p.stock_quantity) || 0,
             unit_price: Number(p.unit_price) || 0,
             status: "active",
-            company_id: createdEnterprise?.id,
+            company_id: createdEnterprise?.company_id,
           }, userCtx)
         ),
         ...services.map((s) =>
@@ -274,7 +267,7 @@ export default function Onboarding() {
     if (!taskData.title?.trim()) return true;
     if (!validateTask()) return false;
     setSaving(true);
-    const userCtx = { ...currentUser, company_id: createdEnterprise?.id || currentUser?.company_id };
+    const userCtx = { ...currentUser, company_id: createdEnterprise?.company_id || currentUser?.company_id };
     try {
       await dataService.createRecord("task", {
         title: taskData.title,
@@ -284,7 +277,7 @@ export default function Onboarding() {
         priority: taskData.priority || "normal",
         status: "open",
         enterprise: createdEnterprise?.enterprise_name || "",
-        company_id: createdEnterprise?.id,
+        company_id: createdEnterprise?.company_id,
       }, userCtx);
       return true;
     } catch (e) {
@@ -456,6 +449,10 @@ export default function Onboarding() {
               onComplete={handleComplete}
               completing={completing}
             />
+          )}
+
+          {workspaceError && step === 1 && (
+            <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{workspaceError}</p>
           )}
 
           {/* Navigation buttons */}

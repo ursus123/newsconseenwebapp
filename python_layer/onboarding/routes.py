@@ -795,6 +795,66 @@ class LinkCompanyRequest(BaseModel):
     enterprise_id: Optional[str] = None  # founder-claim mode; omit for invited-teammate mode
 
 
+class CreateWorkspaceRequest(BaseModel):
+    enterprise_name: str
+    industry: str
+    country: str
+    full_name: str
+    city: str = ""
+    purpose: str = ""
+
+
+@router.post("/workspace")
+def create_workspace(req: CreateWorkspaceRequest, authorization: Optional[str] = Header(None)):
+    """Bootstrap a workspace without requiring a tenant-scoped browser insert."""
+    user = verify_supabase_user(authorization)
+    if not all(value.strip() for value in (req.enterprise_name, req.country, req.full_name)):
+        raise HTTPException(status_code=422, detail="Enterprise name, country and your name are required")
+    types = {"healthcare": "commercial", "education": "commercial", "community": "nonprofit",
+             "agriculture": "commercial", "retail": "commercial", "government": "government",
+             "nonprofit": "nonprofit", "other": "commercial"}
+    if req.industry not in types:
+        raise HTTPException(status_code=422, detail="Please select an enterprise type")
+    try:
+        response = supabase_source._request(
+            "GET", "user_profiles", headers=supabase_source._headers(),
+            params={"id": f"eq.{user['id']}", "select": "company_id,role"},
+        )
+        profiles = response.json()
+        if not profiles:
+            raise HTTPException(status_code=409, detail="Your account profile is missing. Please contact support.")
+        profile = profiles[0]
+        if profile.get("company_id") and profile.get("role") not in ("admin", "super_admin"):
+            raise HTTPException(status_code=403, detail="Only a workspace administrator can run setup")
+        # Stable per-founder ID makes retries reuse a partially created workspace.
+        workspace_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"newsconseen:onboarding:{user['id']}"))
+        company_id = profile.get("company_id") or workspace_id
+        enterprise = supabase_source.get_record("enterprises", workspace_id, company_id)
+        if not enterprise:
+            response = supabase_source._request(
+                "POST", "enterprises", headers=supabase_source._headers(),
+                json={"id": workspace_id, "company_id": company_id,
+                      "enterprise_name": req.enterprise_name.strip(),
+                      "enterprise_type": types[req.industry], "enterprise_subtype": req.industry,
+                      "country": req.country.strip(), "city": req.city.strip(),
+                      "notes": req.purpose, "created_by": user.get("email"),
+                      "status": "active", "operating_status": "open"},
+            )
+            enterprise = response.json()[0]
+        updates = {"full_name": req.full_name.strip()}
+        if not profile.get("company_id"):
+            updates.update(company_id=company_id, role="admin")
+        updated = supabase_source.update_record("user_profiles", user["id"], updates)
+        if not updated.get("id") or updated.get("error"):
+            raise RuntimeError("Profile update failed")
+        return {"enterprise": enterprise}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Workspace setup failed for user=%s", user["id"])
+        raise HTTPException(status_code=502, detail="Could not save your workspace. Please try again.")
+
+
 @router.post("/link-company")
 def link_company(req: LinkCompanyRequest, authorization: Optional[str] = Header(None)):
     """
