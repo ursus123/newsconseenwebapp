@@ -7,7 +7,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, Upload, Search } from "lucide-react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery } from "@tanstack/react-query";
-import OrgChartBuilder from "@/components/enterprise/OrgChartBuilder";
 import { TYPE_ALIASES } from "@/utils/typeAliases";
 
 function Field({ label, children }) {
@@ -159,13 +158,9 @@ export default function OrgManagementTab({ form, set, addItem, removeItem, updat
         </div>
       </div>
 
-      {/* Org Chart */}
-      <div className="border-t border-slate-100 pt-5">
-        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Organization Chart</p>
-        <OrgChartBuilder
-          nodes={form.org_chart_nodes || []}
-          onChange={(nodes) => set("org_chart_nodes", nodes)}
-        />
+      <div className="border-t border-slate-100 pt-5 text-sm text-slate-600">
+        Manage internal hierarchy and account membership in <a className="text-emerald-700 underline" href="/OperationalUnits">Operational units</a>.
+        Management descriptions below do not grant access or create unit membership.
       </div>
 
       {/* Table of Management */}

@@ -387,19 +387,14 @@ This layer answers: *What does this data mean, and what should I do about it?*
 
 ## 6. Why the Architecture Is Designed This Way
 
-### Why three entities and not more?
+### Why shared entities instead of vertical silos?
 
-Because every operational reality of an SME can be expressed as a combination of
-people, organizations, and things. A student is a person. A school is an enterprise.
-A textbook is an item. A prescription is an item. A farm is an enterprise. A cow
-is an item. Adding a fourth entity would mean something exists that cannot be
-classified as a person, an organization, or a thing — and in the SME context that
-situation does not arise.
-
-The constraint of three entities forces clarity. When a developer wants to create
-a "Student" entity they are forced to ask: is a student not just a person with
-person_type = "client" and person_subtype = "Student Customer"? The answer is
-always yes. The constraint eliminates silos.
+Person, Enterprise and Product are the three original master categories, not a
+closed inventory of every canonical object. The ontology also includes the core
+supporting entities, operational extensions, domain-native entities, operational
+units and governance records. A Student remains a Person classified by taxonomy;
+an individually tracked animal uses Animal. New objects require distinct identity,
+behavior and lifecycle, not merely a new industry label.
 
 ### Why a taxonomy instead of hardcoded types?
 
@@ -419,89 +414,23 @@ performance for both. The ETL separates the concerns cleanly.
 
 ---
 
-## 8. The Supabase Fallback Doctrine
+## Fallback and authorization doctrine
 
-**This is a mandatory architectural rule. Every feature that reads data must follow it.**
+Supabase `public.*` is canonical. Separate PostgreSQL raw and analytical zones
+are projections for intelligence, historical analysis, acceleration and exports.
+Python serves both intelligence and governed canonical operations.
 
-### The data flow
+Fallback is capability-specific, never a blanket bypass:
 
-```
-Supabase (Layer 1)
-   │  forms write master data here (via ncClient proxy → supabaseEntityClient)
-   │  ETL pulls from here on every mutation
-   ▼
-python_layer (Layer 2)
-   │  GET /people-summary → extract_people() from Supabase live → return JSON
-   │  POST /load/people-summary → ETL write to PostgreSQL analytics.*
-   │  GET /raw/{entity} → read from PostgreSQL raw.* schema
-   ▼
-Frontend / Intelligence (Layer 3)
-   │  reads from python_layer
-   │  if python_layer unreachable or returns empty → must fall back to Supabase
-   ▼
-User sees complete data always
-```
-
-**Key fact:** python_layer GET summary endpoints (`/people-summary`, `/enterprise-summary`, etc.)
-already call `extract_*()` from Supabase live on every request — they do NOT read from PostgreSQL.
-PostgreSQL is only written to by the POST `/load/*` ETL endpoints, and read by the analytics
-Query Builder tables (`analytics_*`).
-
-### When does data go missing?
-
-1. Railway is cold-starting or unreachable → GET requests fail → frontend gets `[]`
-2. A user enters new data and goes to the dashboard immediately — before python_layer
-   responds, the frontend has `[]` from a failed or slow request
-3. Query Builder queries `analytics_people` or `raw_people` — if ETL has not run, these
-   PostgreSQL tables are empty even though Supabase has data
-
-### The mandatory fallback pattern
-
-**Every data-reading feature must implement this chain:**
-
-```
-Tier 1: Try python_layer endpoint
-         ↓ if empty or unreachable
-Tier 2: Fall back to Supabase entities directly (via ncClient proxy)
-         ↓ (never show 0 if Supabase has data)
-Tier 3: Show empty state only if Supabase also returns nothing
-```
-
-### Frontend implementation rule
-
-```javascript
-// WRONG — shows 0 whenever Railway is slow or unreachable
-const totalPeople = peopleSummary.reduce((sum, r) => sum + (r.total_count || 0), 0);
-
-// CORRECT — falls back to already-loaded Supabase entities when summary is empty
-const totalPeople = peopleSummary.length > 0
-  ? peopleSummary.reduce((sum, r) => sum + (r.total_count || 0), 0)
-  : people.length;  // people = ncClient.entities.Person (proxied to Supabase)
-```
-
-### Query Builder rule
-
-When `analytics_*` or `raw_*` table returns empty from python_layer, fall back to
-the equivalent Supabase entity query:
-
-```javascript
-// analytics_people / raw_people empty → ncClient.entities.Person.list()   (→ Supabase)
-// analytics_enterprises / raw_enterprises empty → ncClient.entities.Enterprise.list()
-// etc.
-```
-
-### This applies to ALL features without exception
-
-- Dashboard stat cards ✓
-- Query Builder analytics_* and raw_* tables ✓
-- Reports / Charts ✓
-- Market Intelligence ML models ✓
-- Idjwi tool queries ✓
-- Object Views pipeline tables ✓
-- Any future feature reading from python_layer ✓
-
-PostgreSQL is for clean data export to exterior databases and for analytical performance
-acceleration. It is never the sole data source. Supabase is always the fallback.
+- Ordinary canonical reads may use Supabase through existing RLS only when tenant,
+  role, operational-unit scope, sensitivity and field permissions remain equivalent.
+- Analytics may use governed canonical context if its derived source is unavailable;
+  disclose source, freshness and limits. A raw count is not a predictive model.
+- Company Graph, Intelligence Inbox, operational-unit administration, official
+  exports and consequential mutations require their backend authorization boundary.
+  No direct browser fallback is permitted for these capabilities.
+- Empty, unauthorized, unavailable, degraded, partial and stale must stay distinct.
+  A service failure cannot be rendered as zero records or claimed completeness.
 
 ### Why does taxonomy normalization happen in the ETL and API?
 
@@ -616,7 +545,7 @@ built. Optional advisor adapters sit behind Idjwi's governance boundary.
 | `enterprise_subtype` | string | from MasterDataOption |
 | `sic_sector_id` | number | NAICS sector 1–20 |
 | `sic_sector_name` | string | NAICS sector name |
-| `enterprise_tier` | enum | `headquarters`, `regional_office`, `branch`, `subsidiary`, `franchise`, `department`, `unit`, `project` |
+| `enterprise_tier` | enum | New organization relationships: `headquarters`, `subsidiary`, `franchise`. Internal tiers are legacy review candidates; internal branches use operational units. |
 | `parent_enterprise_id` | string | ID of parent enterprise |
 | `status` | enum | `active`, `inactive`, `prospect`, `archived` |
 | `operating_status` | enum | `open`, `closed`, `temporarily_closed`, `seasonal` |
@@ -806,7 +735,8 @@ import { RAILWAY_URL } from "@/config/api";
 const triggerETL = (entity) => {
   fetch(`${RAILWAY_URL}/load/${entity}-summary`, {
     method: "POST",
-    headers: { "x-cron-secret": process.env.CRON_SECRET }
+    // Privileged ETL is scheduled by the governed backend; never expose CRON_SECRET in React.
+    headers: {}
   }).catch(() => {});
 };
 
@@ -821,9 +751,9 @@ triggerETL("transaction");  // after transaction posted
 ## 12. python_layer — ETL and API
 
 The python_layer is a FastAPI service on Railway. It is the analytical engine — Layer 2.
-**It never writes back to Supabase. Data flows one way only: Supabase → python_layer → PostgreSQL.**
+**ETL projects Supabase into raw/analytics zones. Separately, governed canonical commands write to Supabase through authorized repositories, with validation, audit and required approvals.**
 
-**Railway production URL:** `https://staging-api.news-con-seen.com`
+**Configured staging API URL (hosting availability is separate from architecture):** `https://staging-api.news-con-seen.com`
 
 ### 12.1 Taxonomy normalization — config/taxonomy.py
 
@@ -1030,7 +960,7 @@ src/
 Before writing any code answer these four questions:
 
 **Q1 — Which master entity does this feature read from?**
-Person, Enterprise, or Product. Never a custom parallel entity.
+Use the canonical entity and relationship registries, including operational units. Do not create a parallel vertical silo.
 
 **Q2 — Which taxonomy fields does it filter on?**
 ```javascript
@@ -1066,8 +996,7 @@ docker-compose up --build
 
 ### Railway production
 
-FastAPI + Airflow container auto-deploys on push to main.
-PostgreSQL is Railway managed.
+Hosting and deployment procedures are environment-specific. The current local backend runs from `python_layer` so its existing `.env` is loaded; Vite runs from the project root. A local frontend/backend may still use hosted Supabase and PostgreSQL. Verify deployment configuration and live health rather than assuming a Git push deploys a service.
 
 Health check:
 ```
@@ -1504,3 +1433,19 @@ advisor output directly. Registry-driven adapters translate those sources to
 case in `public.intelligence_items`. Evidence and lifecycle objects remain in
 separate canonical tables. All reads and mutations pass through the Python
 tenant/role/unit policy boundary; the repository has no browser RLS policy.
+
+## Operational structure adoption authority (2026-10-21)
+
+Current internal organizational structure is `public.operational_units`, with
+`operational_unit_memberships`, unit relationships and explicit
+`operational_unit_id` ownership. Enterprise hierarchy fields are not unit scope
+or authorization. New internal enterprise tiers are rejected; legacy rows remain
+readable until a reviewed migration preserves their references and history.
+
+`operational-structure.v1` provides bounded administration and membership views.
+Migration 019 adds a service-only, actor-attributed transactional mutation/audit
+boundary and restricts browser writes. Membership validity is checked before scope
+is granted; hierarchy and unit roles never replace organization-wide permissions.
+See `../docs/OPERATIONAL_STRUCTURE_ADOPTION.md` for adoption status, migration,
+verification and the remaining page-by-page work. Historical examples that use
+enterprise branches as internal scope are superseded by this section.

@@ -6,7 +6,7 @@ from onboarding.auth import verify_tenant_access
 
 from .entity_registry import definition_for
 from .supabase_repository import SupabaseTenantContextRepository
-from .writable_registry import sanitize_create_payload
+from .writable_registry import sanitize_create_payload, sanitize_update_payload
 
 
 router = APIRouter(prefix="/tenant-context", tags=["Tenant Context"])
@@ -15,6 +15,28 @@ router = APIRouter(prefix="/tenant-context", tags=["Tenant Context"])
 class OntologyCreateRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
     company_id: str
+
+
+@router.patch("/entities/{entity}/{record_id}")
+def update_ontology_record(
+    entity: str, record_id: str, body: OntologyCreateRequest,
+    request: Request, background_tasks: BackgroundTasks,
+    authorization: str | None = Header(None),
+):
+    try:
+        canonical, definition = definition_for(entity)
+        payload = sanitize_update_payload(canonical, body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "ONTOLOGY_WRITE_CONTRACT_INVALID", "message": str(exc)}) from exc
+    repository = SupabaseTenantContextRepository(verifier=verify_tenant_access)
+    context = repository.resolve_context(authorization, body.company_id,
+                                         request_id=getattr(request.state, "request_id", ""))
+    record = repository.update_entity(context, canonical, record_id, payload).data
+    log_event(f"canonical.{canonical}.updated", company_id=context.tenant_id,
+              actor=context.user_id, subject=record_id,
+              metadata={"canonical_source": definition.qualified_table})
+    background_tasks.add_task(_refresh_analytics, context, repository)
+    return {"record": record}
 
 
 def _refresh_analytics(context, repository):

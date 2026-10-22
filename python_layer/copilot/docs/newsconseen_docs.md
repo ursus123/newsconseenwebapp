@@ -928,3 +928,34 @@ Examples:
 - "What agents do you have?" → List all 8 agents with their purpose
 - "How many entities does Newsconseen have?" → Answer: 15 canonical entities (7 original + 5 operational: Document, Schedule, Signal, Channel, Territory + 3 agricultural: Animal, Plot, Observation), describe them
 - "What is our revenue this month?" → Call get_transaction_summary, return real numbers
+
+## Operational structure foundation (2026-10-21)
+
+Tenant identity, enterprise identity and operational-unit identity are distinct.
+Organizations/counterparties use Enterprise; internal departments, branches,
+warehouses, pharmacies, field teams and projects use OperationalUnit. Enterprise
+links do not authorize internal work. Operational-unit memberships and backend
+policy determine scope, with temporal validity and separate record ownership.
+
+The Operational units page manages canonical units and account memberships.
+`GET /tenant-context/operational-structure` returns bounded authorized structure;
+`POST /tenant-context/operational-structure/units` and
+`PATCH /tenant-context/operational-structure/units/{id}` manage units;
+`POST /tenant-context/operational-structure/memberships` assigns membership;
+`POST /tenant-context/operational-structure/memberships/{id}/end` preserves ended
+membership history. Writes require migration 019 and commit an actor-attributed
+canonical audit event in the same transaction. No automatic enterprise conversion
+or tenant reassignment occurs. Existing internal-tier enterprises require review.
+
+`PATCH /tenant-context/entities/{entity}/{id}` governs shared dataService updates,
+including source and target unit ownership validation. Creator email is never a
+tenant authorization or repair mechanism. `POST /onboarding/workspace` now requires
+an explicit canonical `enterprise_type`; industry preference does not determine
+commercial/nonprofit/government identity or create a subtype.
+
+Graph, Intelligence Inbox and unit administration require their backend. They
+never fall back to browser table access on failure. Hosted Supabase/PostgreSQL may
+still back a locally running frontend and Python API; local hosting is not offline
+operation. See `docs/OPERATIONAL_STRUCTURE_ADOPTION.md` for verification boundaries
+and remaining page-by-page adoption. Do not claim migration application, live
+role/device acceptance or full legacy-page compliance from automated tests.

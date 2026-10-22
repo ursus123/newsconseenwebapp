@@ -9,16 +9,12 @@
 from typing import Optional
 
 from pydantic_settings import BaseSettings
+from security.cors import TRUSTED_ORIGINS
 
 
 class Settings(BaseSettings):
     app_env: str = "development"
-    cors_allowed_origins: str = (
-        "http://localhost:5173,"
-        "https://staging.news-con-seen.com,"
-        "https://news-con-seen.com,"
-        "https://www.news-con-seen.com"
-    )
+    cors_allowed_origins: str = ",".join(TRUSTED_ORIGINS)
     # ----------------------------------------------------------
     # Supabase entity URLs — still live. Read by connectors/base.py (all
     # connector writes), admin/routes.py (tenant provisioning), etl/base.py

@@ -343,21 +343,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-allowed_origins = [
-    origin.strip().rstrip("/")
-    for origin in settings.cors_allowed_origins.split(",")
-    if origin.strip()
-]
-if not allowed_origins:
-    raise RuntimeError("CORS_ALLOWED_ORIGINS must contain at least one trusted origin")
-if "*" in allowed_origins:
-    logger.warning("Wildcard CORS value ignored; using the trusted origin set")
-    allowed_origins = [
-        "http://localhost:5173",
-        "https://staging.news-con-seen.com",
-        "https://news-con-seen.com",
-        "https://www.news-con-seen.com",
-    ]
+from security.cors import resolve_allowed_origins
+allowed_origins = resolve_allowed_origins(settings.cors_allowed_origins)
 
 app.add_middleware(
     CORSMiddleware,
@@ -492,6 +479,8 @@ app.include_router(copilot_router)
 app.include_router(idjwi_router)
 from tenant_context.routes import router as tenant_context_router
 app.include_router(tenant_context_router)
+from tenant_context.structure_routes import router as operational_structure_router
+app.include_router(operational_structure_router)
 from company_graph.routes import router as company_graph_router
 app.include_router(company_graph_router)
 

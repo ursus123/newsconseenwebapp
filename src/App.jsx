@@ -11,6 +11,7 @@ import PdfToExcel from './pages/PdfToExcel';
 import Pipelines from './pages/Pipelines';
 import QueryBuilder from './pages/QueryBuilder';
 import Onboarding from './pages/Onboarding';
+import OperationalUnits from './pages/OperationalUnits';
 import Pricing from './pages/Pricing';
 import Billing from './pages/Billing';
 import Settings from './pages/Settings';
@@ -149,6 +150,7 @@ const AuthenticatedApp = () => {
           }
         />
       ))}
+      <Route path="/OperationalUnits" element={<LayoutWrapper currentPageName="OperationalUnits"><OperationalUnits /></LayoutWrapper>} />
       <Route path="/EntityGraph" element={<LayoutWrapper currentPageName="EntityGraph"><EntityGraph /></LayoutWrapper>} />
       <Route path="/QueryBuilder" element={<LayoutWrapper currentPageName="Query Builder"><QueryBuilder /></LayoutWrapper>} />
       <Route path="/PdfToExcel" element={<LayoutWrapper currentPageName="PDF to Excel"><PdfToExcel /></LayoutWrapper>} />

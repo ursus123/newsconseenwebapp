@@ -19,7 +19,7 @@ def setup_workspace(monkeypatch, profile):
 
 
 def details():
-    return routes.CreateWorkspaceRequest(enterprise_name="WECAN", industry="education", country="United States", full_name="Founder")
+    return routes.CreateWorkspaceRequest(enterprise_name="WECAN", enterprise_type="nonprofit", industry="education", country="United States", full_name="Founder")
 
 
 def test_existing_admin_keeps_tenant_and_role(monkeypatch):
@@ -27,8 +27,8 @@ def test_existing_admin_keeps_tenant_and_role(monkeypatch):
     routes.create_workspace(details(), "Bearer token")
     payload = request.call_args.kwargs["json"]
     assert payload["company_id"] == "existing"
-    assert payload["enterprise_type"] == "commercial"
-    assert payload["enterprise_subtype"] == "education"
+    assert payload["enterprise_type"] == "nonprofit"
+    assert "enterprise_subtype" not in payload
     assert update.call_args.args[2] == {"full_name": "Founder"}
 
 

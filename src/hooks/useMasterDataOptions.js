@@ -385,7 +385,7 @@ export function getSystemSICDivisions() {
 }
 
 export function getSystemEnterpriseTiers() {
-  return ["headquarters", "regional_office", "branch", "subsidiary", "franchise", "department", "unit", "project"];
+  return ["headquarters", "subsidiary", "franchise"];
 }
 
 export function getSystemItemTypes() {

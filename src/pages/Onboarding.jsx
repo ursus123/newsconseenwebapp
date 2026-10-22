@@ -139,6 +139,7 @@ export default function Onboarding() {
     const err = {};
     if (!workspaceData.org_name?.trim()) err.org_name = "Enterprise name is required";
     if (!workspaceData.country) err.country = "Please select a country";
+    if (!workspaceData.enterprise_type) err.enterprise_type = "Choose your organization type";
     if (!workspaceData.full_name?.trim()) err.full_name = "Your name is required";
     setWorkspaceErrors(err);
     return Object.keys(err).length === 0;
@@ -164,6 +165,7 @@ export default function Onboarding() {
         headers: { ...API_HEADERS, "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           enterprise_name: workspaceData.org_name,
+          enterprise_type: workspaceData.enterprise_type,
           industry: selectedType,
           country: workspaceData.country,
           city: workspaceData.city || "",
@@ -232,6 +234,8 @@ export default function Onboarding() {
     const userCtx = { ...currentUser, company_id: createdEnterprise?.company_id || currentUser?.company_id };
     try {
       const products = items.filter((i) => i._type === "product");
+      // _type selects the canonical entity, not the item's taxonomy classification.
+      // eslint-disable-next-line newsconseen/no-legacy-type-value
       const services = items.filter((i) => i._type === "service");
       await Promise.all([
         ...products.map((p) =>

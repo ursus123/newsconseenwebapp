@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from config.settings import settings
 from data_sources import supabase_source
 from onboarding.auth import verify_supabase_user
+from config.taxonomy import ENTERPRISE_TYPES
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/onboarding", tags=["Onboarding"])
@@ -797,6 +798,7 @@ class LinkCompanyRequest(BaseModel):
 
 class CreateWorkspaceRequest(BaseModel):
     enterprise_name: str
+    enterprise_type: str
     industry: str
     country: str
     full_name: str
@@ -810,11 +812,8 @@ def create_workspace(req: CreateWorkspaceRequest, authorization: Optional[str] =
     user = verify_supabase_user(authorization)
     if not all(value.strip() for value in (req.enterprise_name, req.country, req.full_name)):
         raise HTTPException(status_code=422, detail="Enterprise name, country and your name are required")
-    types = {"healthcare": "commercial", "education": "commercial", "community": "nonprofit",
-             "agriculture": "commercial", "retail": "commercial", "government": "government",
-             "nonprofit": "nonprofit", "other": "commercial"}
-    if req.industry not in types:
-        raise HTTPException(status_code=422, detail="Please select an enterprise type")
+    if req.enterprise_type not in ENTERPRISE_TYPES:
+        raise HTTPException(status_code=422, detail="Please select a canonical organization type")
     try:
         response = supabase_source._request(
             "GET", "user_profiles", headers=supabase_source._headers(),
@@ -835,7 +834,7 @@ def create_workspace(req: CreateWorkspaceRequest, authorization: Optional[str] =
                 "POST", "enterprises", headers=supabase_source._headers(),
                 json={"id": workspace_id, "company_id": company_id,
                       "enterprise_name": req.enterprise_name.strip(),
-                      "enterprise_type": types[req.industry], "enterprise_subtype": req.industry,
+                      "enterprise_type": req.enterprise_type,
                       "country": req.country.strip(), "city": req.city.strip(),
                       "notes": req.purpose, "created_by": user.get("email"),
                       "status": "active", "operating_status": "open"},
