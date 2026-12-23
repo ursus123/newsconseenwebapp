@@ -1,0 +1,635 @@
+import PipelineBuilder from "@/components/pipelines/PipelineBuilder";
+import { executePipeline } from "@/services/pipelineExecution";
+
+import {
+  serializePipeline,
+  legacyPipeline,
+  pipeline,
+  restorePipeline,
+  stage,
+} from "@/services/etlGraph";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/api/supabaseEntityClient";
+import { NotebookStore } from "@/components/querybuilder/NotebookStore";
+import { validateRows } from "@/services/etl";
+import { runNotebook } from "@/services/notebookRuntime";
+import Connectors from "./Connectors";
+import Pipelines from "./Pipelines";
+import Ingestion from "./IngestionAgent";
+import "./ETL.css";
+
+const sources = {
+  tasks: "Tasks · App",
+  transactions: "Transactions · App",
+  products: "Products",
+  persons: "People",
+  enterprises: "Enterprises",
+  addresses: "Addresses",
+};
+const destinations = {
+  raw: "Raw snapshot",
+  warehouse: "Data Warehouse",
+  report: "Reports · Published dataset",
+  products: "Products · Update descriptions",
+};
+const initial = pipeline("Untitled pipeline", []);
+const tabs = [
+  "Builder",
+  "Connectors",
+  "Ingestion",
+  "Data Warehouse",
+  "Saved pipelines",
+  "Monitoring",
+];
+const labels = {
+  ...destinations,
+  pipeline: "Pipeline",
+  run: "Product changes",
+};
+
+async function checked(query) {
+  const { data, error } = await query;
+  if (error)
+    throw Error(
+      error.code === "PGRST205" || error.code === "42P01"
+        ? "Warehouse unavailable. Apply migration 020_etl.sql."
+        : error.message,
+    );
+  return data;
+}
+
+async function profile() {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw Error("Sign in to access ETL.");
+  const p = await checked(
+    supabase
+      .from("user_profiles")
+      .select("company_id,role")
+      .eq("id", user.id)
+      .single(),
+  );
+  if (!p.company_id || !["admin", "super_admin"].includes(p.role))
+    throw Error("A company administrator account is required.");
+  return p.company_id;
+}
+
+function Grid({ rows }) {
+  const cols = [...new Set(rows.flatMap(Object.keys))];
+  return (
+    <div className="etl-scroll">
+      <table>
+        <thead>
+          <tr>
+            {cols.map((k) => (
+              <th key={k}>{k}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {cols.map((k) => (
+                <td key={k}>
+                  {typeof r[k] === "object"
+                    ? JSON.stringify(r[k])
+                    : String(r[k] ?? "")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function PublishedReports({ onBack }) {
+  return <Access reports onBack={onBack} />;
+}
+export default function ETL() {
+  return <Access />;
+}
+function Access({ reports, onBack }) {
+  const access = useQuery({
+    queryKey: ["etl-access", reports],
+    queryFn: profile,
+    retry: false,
+    gcTime: 0,
+  });
+  return (
+    <div className="etl">
+      {reports && <button onClick={onBack}>← Reports</button>}
+      {access.error ? (
+        <p role="alert">{access.error.message}</p>
+      ) : access.data ? (
+        <Workspace key={access.data} company={access.data} reports={reports} />
+      ) : (
+        "Checking access…"
+      )}
+    </div>
+  );
+}
+
+function Workspace({ company, reports }) {
+  const [tab, setTab] = useState(reports ? "Published datasets" : "Builder");
+  const [config, setConfig] = useState(initial);
+  const [preview, setPreview] = useState(null);
+  const [files, setFiles] = useState({});
+  const [samples, setSamples] = useState({});
+  const [results, setResults] = useState([]);
+  const [local, setLocal] = useState([]);
+  const [legacyReview, setLegacyReview] = useState(false);
+  const [message, setMessage] = useState("");
+  const pane = React.useRef(null);
+  React.useEffect(() => {
+    if (preview || message) pane.current?.scrollIntoView({ block: "nearest" });
+  }, [preview, message]);
+  const [outputName, setOutputName] = useState("");
+  function resetInputs() {
+    setFiles({});
+    setSamples({});
+
+    setLegacyReview(false);
+  }
+  function localList() {
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem("pipelines_" + company) || "[]",
+      );
+      if (!Array.isArray(parsed)) throw Error();
+      setLocal(parsed);
+    } catch {
+      setMessage(
+        "Local pipeline data could not be read. The original data has been preserved.",
+      );
+    }
+  }
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState("");
+  const notebooks = Object.values(NotebookStore.getAll()).filter(
+    (n) => n.type === "python",
+  );
+  const catalog = useQuery({
+    queryKey: ["etl-assets", company, reports],
+    retry: false,
+    queryFn: () =>
+      checked(
+        supabase
+          .from("etl_assets")
+          .select("id,name,source,kind,created_at,row_count")
+          .eq("company_id", company)
+          .in(
+            "kind",
+            reports
+              ? ["report"]
+              : ["warehouse", "raw", "report", "pipeline", "run"],
+          )
+          .order("created_at", { ascending: false })
+          .limit(200),
+      ),
+  });
+  const assets = catalog.data || [];
+  const datasets = assets.filter((a) =>
+    ["raw", "warehouse", "report"].includes(a.kind),
+  );
+  const library =
+    tab === "Saved pipelines"
+      ? assets.filter((a) => a.kind === "pipeline")
+      : tab === "Monitoring"
+        ? assets
+        : datasets;
+  const asset = (id) =>
+    checked(
+      supabase
+        .from("etl_assets")
+        .select("*")
+        .eq("company_id", company)
+        .eq("id", id)
+        .single(),
+    );
+  const update = (patch) => {
+    setConfig((old) => ({ ...old, ...patch }));
+    setPreview(null);
+    setResults([]);
+    setMessage("");
+  };
+  function navigate(next) {
+    setTab(next);
+    setPreview(null);
+    setResults([]);
+    setFilter("");
+    setMessage("");
+    if (next === "Saved pipelines") localList();
+  }
+  async function action(fn) {
+    setBusy(true);
+    setMessage("");
+    try {
+      await fn();
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function read(key, id) {
+    const sample = samples[id],
+      file = files[id];
+    if (key === "sample") return validateRows(sample?.rows);
+    if (key === "file") {
+      if (!file) throw Error("Choose a JSON file.");
+      return validateRows(JSON.parse(await file.text()));
+    }
+    if (!Object.hasOwn(sources, key))
+      return validateRows((await asset(key)).records);
+    const { data, error, count } = await supabase
+      .from(key)
+      .select("*", { count: "exact" })
+      .eq("company_id", company)
+      .limit(1001);
+    if (error) throw Error(error.message);
+    if (count !== data.length)
+      throw Error("Table exceeds the batch limit. Select a smaller source.");
+    return validateRows(data);
+  }
+  const destination = preview?.output && !preview.loaded ? preview.kind : null;
+  function describe(stop) {
+    const ids = new Set();
+    function visit(id) {
+      if (ids.has(id)) return;
+      ids.add(id);
+      config.edges
+        .filter((e) => e.target === id)
+        .forEach((e) => visit(e.source));
+    }
+    if (stop) visit(stop);
+    return config.nodes
+      .filter((n) => !stop || ids.has(n.id))
+      .map(({ data, id }) =>
+        stage(data.kind) === "source"
+          ? data.source === "file"
+            ? files[id]?.name || "JSON file"
+            : data.source === "sample"
+              ? samples[id]?.name || "sample"
+              : data.source || data.kind
+          : data.kind,
+      )
+      .join(" / ");
+  }
+  function choose(result) {
+    setPreview(result);
+    setOutputName(
+      config.name +
+        (config.nodes.filter((n) => stage(n.data.kind) === "destination")
+          .length > 1
+          ? " - " +
+            result.kind +
+            " " +
+            (config.nodes.findIndex((n) => n.id === result.id) + 1)
+          : ""),
+    );
+  }
+  async function run(stop) {
+    setPreview(null);
+    setResults([]);
+    const output = await executePipeline(config, {
+      read,
+      notebook: runNotebook,
+      stop,
+      resolveNotebook: (id) =>
+        NotebookStore.get(id)
+          ?.cells.filter((c) => c.type === "code")
+          .map((c) => c.source)
+          .join("\n\n"),
+    });
+    setResults(output);
+    choose(output.at(-1));
+  }
+  async function save(kind) {
+    if (
+      kind === "pipeline" &&
+      config.nodes.some((n) => n.data.source === "sample")
+    )
+      throw Error(
+        "Store connector samples as raw snapshots before saving a pipeline.",
+      );
+    if (!config.nodes.length) throw Error("Add a step before saving.");
+    if (
+      legacyReview &&
+      !window.confirm(
+        "Save a shared copy for company administrators? Review all settings for private information first. The local original stays on this device.",
+      )
+    )
+      return;
+    if (
+      kind !== "pipeline" &&
+      (!destination || destination !== kind || !outputName.trim())
+    )
+      throw Error("Choose a reviewed output and enter a name.");
+    const lineage = describe(preview?.id);
+    if (!config.name.trim()) throw Error("Enter a name.");
+    if ((await profile()) !== company)
+      throw Error("Company changed. Reopen ETL.");
+    if (kind === "products") {
+      if (
+        !window.confirm(
+          "Apply " +
+            preview.rows.length +
+            " reviewed product description changes?",
+        )
+      )
+        return;
+      await checked(
+        supabase.rpc("etl_update_products", {
+          tenant: String(company),
+          edits: preview.rows,
+          pipeline_name: outputName,
+          lineage,
+        }),
+      );
+    } else {
+      await checked(
+        supabase.from("etl_assets").insert({
+          company_id: company,
+          kind,
+          name: kind === "pipeline" ? config.name : outputName,
+          source: kind === "pipeline" ? describe() : lineage,
+          definition: serializePipeline(config),
+          records: kind === "pipeline" ? [] : preview.rows,
+        }),
+      );
+    }
+    if (kind !== "pipeline") {
+      const done = { ...preview, loaded: true };
+      setResults((old) => old.map((r) => (r.id === done.id ? done : r)));
+      setPreview(done);
+    } else setLegacyReview(false);
+    setMessage(labels[kind] + " saved. See Monitoring for history.");
+    await catalog.refetch();
+  }
+  async function open(id) {
+    const item = await asset(id);
+    if (item.kind === "pipeline") {
+      navigate("Builder");
+      setConfig(restorePipeline(item.definition));
+      resetInputs();
+    } else setPreview({ rows: item.records, title: item.name });
+  }
+  return (
+    <>
+      <header>
+        <div>
+          <small>INTELLIGENCE / DATA OPERATIONS</small>
+          <h1>{reports ? "Published datasets" : "ETL"}</h1>
+        </div>
+        {!reports && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              navigate("Builder");
+              setConfig(initial);
+              resetInputs();
+            }}
+          >
+            + New pipeline
+          </button>
+        )}
+      </header>
+      {!reports && (
+        <nav>
+          {tabs.map((t) => (
+            <button
+              key={t}
+              disabled={busy}
+              aria-pressed={t === tab}
+              onClick={() => navigate(t)}
+            >
+              {t === "Builder" ? "Pipeline Builder" : t}
+            </button>
+          ))}
+        </nav>
+      )}
+      {tab === "Connectors" && (
+        <>
+          <p>
+            Sync a connector here, then select its destination table in Builder.
+            These tables include previously imported records.
+          </p>
+          <Connectors
+            onTransformSample={(rows, name, providerId, detail) => {
+              const settings = {
+                source: "sample",
+                caption: name,
+                providerName: name,
+                providerId,
+                sourceLabel: [detail, rows.length + " sample rows"]
+                  .filter(Boolean)
+                  .join(" / "),
+              };
+              const next = pipeline((name || "Connector") + " sample", [
+                ["connector", settings],
+                ["warehouse"],
+              ]);
+              if (
+                config.nodes.length &&
+                !window.confirm(
+                  "Start a new pipeline from this sample? Unsaved canvas edits will be lost.",
+                )
+              )
+                return;
+              navigate("Builder");
+              resetInputs();
+              setSamples({ [next.nodes[0].id]: { rows, name } });
+              setConfig(next);
+            }}
+          />
+        </>
+      )}
+      {tab === "Ingestion" && <Ingestion />}
+      {catalog.error && <p role="alert">{catalog.error.message}</p>}
+      {legacyReview && tab === "Builder" && (
+        <p role="status">
+          Local draft for review. Confirm mapped tables and reconnect sources
+          before saving.
+        </p>
+      )}
+      {tab === "Builder" ? (
+        <PipelineBuilder
+          graph={config}
+          change={(patch, layout) =>
+            layout ? setConfig((old) => ({ ...old, ...patch })) : update(patch)
+          }
+          busy={busy}
+          run={() => action(() => run())}
+          previewStep={(id) => action(() => run(id))}
+          save={() => action(() => save("pipeline"))}
+          sources={sources}
+          datasets={datasets}
+          notebooks={notebooks}
+          company={company}
+          files={files}
+          onConnector={(id, rows, name) =>
+            setSamples((old) => ({ ...old, [id]: { rows, name } }))
+          }
+          onFile={(f, id) => {
+            setFiles((old) => ({
+              ...old,
+              [id]: f?.size <= 4500000 ? f : null,
+            }));
+            update({});
+            if (f?.size > 4500000) setMessage("File too large.");
+          }}
+        />
+      ) : (
+        !["Connectors", "Ingestion"].includes(tab) && (
+          <>
+            {tab === "Saved pipelines" && local.length > 0 && (
+              <section className="etl-import">
+                <h2>On this device</h2>
+                <p>
+                  Review the original builder's local drafts before saving a
+                  shared version. Reconnect external sources. Connection URLs
+                  are excluded.
+                </p>
+                {local.map((old, i) => (
+                  <button
+                    disabled={busy}
+                    key={i}
+                    onClick={() =>
+                      action(async () => {
+                        const next = legacyPipeline(old);
+                        navigate("Builder");
+                        resetInputs();
+                        setLegacyReview(true);
+                        setConfig(next);
+                      })
+                    }
+                  >
+                    Review {old.name} ({old.nodes?.length || 0} steps)
+                  </button>
+                ))}
+              </section>
+            )}
+            <div className="etl-line">
+              <h2>
+                {tab === "Monitoring"
+                  ? "Saved versions and completed loads"
+                  : tab}
+              </h2>
+              <input
+                aria-label="Search datasets"
+                placeholder="Search latest 200"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+              <button onClick={() => catalog.refetch()}>Refresh</button>
+            </div>
+            {library.length === 0 && !catalog.isLoading && !catalog.error && (
+              <p>No saved items yet.</p>
+            )}
+            {library
+              .filter((a) =>
+                a.name.toLowerCase().includes(filter.toLowerCase()),
+              )
+              .map((a) => (
+                <div className="etl-row" key={a.id}>
+                  <button
+                    disabled={busy}
+                    onClick={() => action(() => open(a.id))}
+                  >
+                    {a.name}
+                  </button>
+                  <span>
+                    {labels[a.kind]} · {a.row_count} rows
+                  </span>
+                  <span>{a.source}</span>
+                  <time>{new Date(a.created_at).toLocaleString()}</time>
+                  {!reports && datasets.includes(a) && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        navigate("Builder");
+                        setConfig(
+                          pipeline(a.name, [
+                            ["snapshot", { source: a.id, caption: a.name }],
+                            ["warehouse"],
+                          ]),
+                        );
+                      }}
+                    >
+                      Use as source
+                    </button>
+                  )}
+                </div>
+              ))}
+          </>
+        )
+      )}
+      {busy && (
+        <p role="status">
+          Working… Python and SQL may take a moment to initialize.
+        </p>
+      )}
+      {message && (
+        <p ref={!preview ? pane : null} role="status">
+          {message}
+        </p>
+      )}
+      {preview && (
+        <section ref={pane}>
+          {results.length > 0 && (
+            <>
+              <div className="etl-result-tabs">
+                {results.map((r, i) => (
+                  <button
+                    key={r.id}
+                    disabled={busy}
+                    aria-pressed={preview.id === r.id}
+                    onClick={() => choose(r)}
+                  >
+                    {i + 1}. {r.title} - {r.rows.length}{" "}
+                    {r.loaded ? "(loaded)" : ""}
+                  </button>
+                ))}
+              </div>
+              <p>
+                {Object.keys(preview.rows[0] || {}).length} columns /{" "}
+                {preview.rows.length} rows
+              </p>
+              {destination && (
+                <div className="etl-line">
+                  <input
+                    aria-label="Output name"
+                    value={outputName}
+                    onChange={(e) => setOutputName(e.target.value)}
+                  />
+                  <button
+                    disabled={busy}
+                    onClick={() => action(() => save(destination))}
+                  >
+                    Approve &amp; load {preview.rows.length} rows into{" "}
+                    {destinations[destination]}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <h2>
+            {preview.title || preview.count + " input rows"} ·{" "}
+            {preview.rows.length} rows
+          </h2>
+          {preview.log && <pre>{preview.log}</pre>}
+          <Grid rows={preview.rows} />
+        </section>
+      )}
+      {tab === "Monitoring" && (
+        <>
+          <Pipelines />
+        </>
+      )}
+    </>
+  );
+}

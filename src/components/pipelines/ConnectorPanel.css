@@ -1,0 +1,389 @@
+.cp-panel {
+  width: var(--cp-width);
+  max-width: calc(100% - 375px);
+  min-width: 340px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid #dce6ee;
+  background: #fff;
+  color: #132d48;
+  z-index: 8;
+  box-shadow: -5px 0 22px #1c384609;
+  container-type: inline-size;
+}
+.cp-panel.cp-wide {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(760px, 96%);
+  max-width: 100%;
+  box-shadow: -15px 0 55px #1235521c;
+}
+.cp-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.cp-resize:before {
+  content: "";
+  position: absolute;
+  top: 45%;
+  left: 2px;
+  width: 4px;
+  height: 38px;
+  border-radius: 5px;
+  background: #d2dee7;
+}
+.cp-resize:hover:before {
+  background: #149581;
+}
+.cp-panel > header,
+.cp-panel > footer,
+.cp-heading,
+.cp-tools label,
+.cp-list summary,
+.cp-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cp-panel > header {
+  padding: 16px 18px;
+  border-bottom: 1px solid #e7edf2;
+}
+.cp-panel > header > div,
+.cp-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+.cp-panel > header h3 {
+  font-size: 17px;
+  line-height: 1.4;
+}
+.cp-panel p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #5c7288;
+  margin: 2px 0;
+}
+.cp-panel > header button,
+.cp-tools label button {
+  padding: 6px;
+  color: #577087;
+}
+.cp-plug,
+.cp-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 10px;
+  height: 36px;
+  width: 36px;
+}
+.cp-plug {
+  background: #dff6f0;
+  color: #007665;
+  height: 40px;
+  width: 40px;
+}
+.cp-content {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  scrollbar-width: thin;
+}
+.cp-tools {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 1;
+  padding: 16px 18px 10px;
+}
+.cp-tools label,
+.cp-label input,
+.cp-label select {
+  background: #f8fafc;
+  border: 1px solid #d9e3ec;
+  border-radius: 9px;
+  padding: 10px 12px;
+  color: #516982;
+  font-size: 13px;
+  width: 100%;
+}
+.cp-tools label:focus-within,
+.cp-label input:focus,
+.cp-label select:focus {
+  outline: 2px solid #a6e6d9;
+  border-color: #10816d;
+}
+.cp-tools input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  outline: none;
+  color: #16324e;
+}
+.cp-tools > div,
+.cp-switch {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  border-radius: 9px;
+  background: #eff4f7;
+  padding: 3px;
+}
+.cp-tools > div button,
+.cp-switch button {
+  flex: 1;
+  font-size: 12px;
+  padding: 7px;
+  color: #53687e;
+}
+.cp-tools button[aria-pressed="true"],
+.cp-switch button[aria-pressed="true"] {
+  color: #006d5d;
+  background: #fff;
+  box-shadow: 0 1px 4px #1c36481a;
+}
+.cp-list,
+.cp-setup,
+.cp-binding {
+  padding: 4px 18px 20px;
+}
+.cp-list summary {
+  cursor: pointer;
+  list-style: none;
+  font-weight: 650;
+  font-size: 13px;
+  gap: 6px;
+  padding: 9px 0;
+}
+.cp-list summary::-webkit-details-marker {
+  display: none;
+}
+.cp-list details:not([open]) summary svg {
+  transform: rotate(-90deg);
+}
+.cp-list summary span {
+  font-size: 11px;
+  color: #627489;
+  background: #eef3f7;
+  padding: 2px 7px;
+  border-radius: 15px;
+  margin-left: auto;
+}
+.cp-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cp-cards button {
+  padding: 10px 9px;
+  text-align: left;
+  border: 1px solid #dfe7ee;
+  min-height: 64px;
+  justify-content: flex-start;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #213c54;
+  transition: 0.14s ease;
+  gap: 8px;
+  border-radius: 10px;
+}
+.cp-cards button > svg {
+  margin-left: auto;
+  color: #7990a3;
+  flex: none;
+}
+.cp-cards button > span:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+.cp-cards button:hover {
+  border-color: #3caa99;
+  color: #01695c;
+  background: #f2fbf8;
+  box-shadow: 0 2px 7px #1657430c;
+}
+.cp-cards small {
+  display: block;
+  color: #097663;
+  margin-top: 2px;
+}
+.cp-panel > footer {
+  justify-content: space-between;
+  padding: 10px 13px;
+  border-top: 1px solid #e2eaf0;
+}
+.cp-panel > footer button:first-child {
+  color: #b7353f;
+  font-size: 12px;
+}
+.cp-setup,
+.cp-binding {
+  padding-top: 18px;
+}
+.cp-setup .cp-binding {
+  padding: 8px 0;
+}
+.cp-binding > h3,
+.cp-binding > p {
+  margin: 10px 0;
+}
+.cp-label {
+  display: block;
+  font-weight: 600;
+  font-size: 12px;
+  margin: 14px 0;
+}
+.cp-label input,
+.cp-label select {
+  display: block;
+  margin-top: 6px;
+  font-weight: 400;
+  color: #203349;
+}
+.cp-panel button.cp-primary {
+  background: #067565;
+  color: #fff;
+  margin: 10px 6px 10px 0;
+}
+.cp-panel .cp-note {
+  margin: 14px 0;
+  padding: 10px 12px;
+  background: #eff8f7;
+  color: #286761;
+  border-radius: 8px;
+}
+.cp-form > .fixed {
+  position: static;
+  background: none;
+  padding: 0;
+  display: block;
+}
+.cp-form > .fixed > div {
+  box-shadow: none;
+  max-height: none;
+  max-width: none;
+  border-radius: 0;
+}
+.cp-form > .fixed > div > div:first-child {
+  display: none;
+}
+.cp-form > .fixed > div > div {
+  padding-left: 0;
+  padding-right: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cp-form > .fixed > div > div:last-child > div {
+  flex-wrap: wrap;
+}
+.cp-form button {
+  font-size: 12px;
+  padding: 7px;
+  white-space: normal;
+  height: auto;
+}
+.cp-form button.bg-indigo-600,
+.cp-form button.bg-emerald-600,
+.cp-form button.bg-primary {
+  background: #066e60;
+  color: white;
+}
+.cp-form button.bg-indigo-600:hover,
+.cp-form button.bg-emerald-600:hover {
+  background: #035549;
+}
+.cp-form .grid-cols-3 {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+.cp-form input,
+.cp-form select,
+.cp-form textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+.flow-card strong {
+  display: block;
+  max-width: 135px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (min-width:580px) {
+  .cp-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width:365px) {
+  .cp-cards {
+    grid-template-columns: 1fr;
+  }
+}
+@container (max-width:850px) {
+  .cp-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(418px, 96%);
+    max-width: 100%;
+    min-width: 0;
+    box-shadow: -8px 0 32px #172e4317;
+  }
+  .cp-resize {
+    display: none;
+  }
+}
+
+body:has(.cp-panel) button[title="Add a record with AI"] {
+  display: none;
+}
+.flow-editor .cp-panel .cp-cards button {
+  line-height: 1.3;
+  min-height: 60px;
+  padding: 8px 9px;
+}
+.cp-panel .cp-cards .cp-mark {
+  width: 32px;
+  height: 32px;
+}
+.cp-panel .cp-cards button > span:nth-child(2) {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.cp-panel .cp-cards button > svg {
+  display: none;
+}
+.cp-panel .cp-content {
+  scroll-behavior: auto;
+}
+.cp-panel .cp-form .text-white {
+  color: white;
+}
+.cp-panel .cp-form button.bg-emerald-600 {
+  background: #067565;
+  color: white;
+}
+
+.cp-panel .cp-offline {
+  color: #865420;
+  background: #fff8ea;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.flow-editor .cp-panel .cp-cards button {
+  justify-content: flex-start;
+  min-height: 58px;
+}

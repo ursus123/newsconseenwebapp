@@ -1,0 +1,347 @@
+.flow-editor {
+  background: white;
+  border: 1px solid #dce3ea;
+  border-radius: 12px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.flow-editor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 550;
+  color: #314559;
+}
+.flow-editor button:hover {
+  background: #eff5f8;
+}
+.flow-editor button:disabled {
+  opacity: 0.5;
+}
+.flow-editor button.flow-run,
+.flow-empty button {
+  background: #096c60;
+  color: white;
+}
+.flow-editor button.flow-run:hover,
+.flow-empty button:hover {
+  background: #075149;
+}
+.flow-bar,
+.flow-settings > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.flow-bar {
+  padding: 11px 15px;
+  border-bottom: 1px solid #dce3ea;
+  flex-wrap: wrap;
+}
+.flow-bar input {
+  flex: 1;
+  min-width: 120px;
+  font-size: 15px;
+  font-weight: 650;
+  padding: 5px;
+}
+.flow-body {
+  display: flex;
+  position: relative;
+  height: clamp(570px, calc(100dvh - 235px), 1100px);
+}
+.flow-library,
+.flow-settings {
+  overflow: auto;
+  padding: 16px 12px;
+  background: #fff;
+}
+.flow-library {
+  width: 205px;
+  border-right: 1px solid #dce3ea;
+}
+.flow-editor h3 {
+  font-size: 15px;
+  font-weight: 650;
+  flex: 1;
+}
+.flow-editor p {
+  font-size: 12px;
+  color: #597085;
+  line-height: 1.55;
+  margin: 6px 0 12px;
+}
+.flow-library small,
+.flow-card small {
+  display: block;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #64778b;
+  font-size: 10px;
+  font-weight: 700;
+  margin: 16px 6px 6px;
+}
+.flow-library button {
+  width: 100%;
+  justify-content: flex-start;
+  cursor: grab;
+  font-size: 12px;
+  padding: 5px 4px;
+  text-align: left;
+}
+.flow-library button > svg {
+  margin-left: auto;
+  color: #8399ae;
+}
+.flow-symbol {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  height: 31px;
+  width: 31px;
+  border-radius: 8px;
+}
+.flow-symbol.flow-source {
+  background: #e0efff;
+  color: #236bc1;
+}
+.flow-symbol.flow-transform {
+  background: #efeaff;
+  color: #7150c6;
+}
+.flow-symbol.flow-destination {
+  background: #d7f6ee;
+  color: #057762;
+}
+.flow-board {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  background: #f8fafc;
+}
+.flow-empty,
+.flow-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+.flow-empty {
+  top: 29%;
+  width: min(88%, 365px);
+  padding: 28px;
+  background: #fff;
+  border: 1px solid #d7e2ea;
+  box-shadow: 0 6px 25px #2032480a;
+  border-radius: 15px;
+}
+.flow-empty svg {
+  margin: 0 auto 14px;
+  color: #087567;
+}
+.flow-empty h2 {
+  font-size: 19px;
+  font-weight: 650;
+}
+.flow-empty p {
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+.flow-empty button {
+  pointer-events: auto;
+}
+.flow-hint {
+  bottom: 24px;
+  font-size: 11px;
+  color: #577083;
+  background: #fff;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.flow-card {
+  width: 210px;
+  background: white;
+  box-shadow: 0 4px 10px #193c5910;
+  border: 1px solid #cdd9e3;
+  border-radius: 11px;
+  padding: 12px 16px 16px;
+}
+.flow-card.active {
+  outline: 2px solid #0e8978;
+}
+.flow-card small {
+  margin: 0 0 9px;
+}
+.flow-card > div:not(.react-flow__handle) {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.flow-card strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+.flow-card div span:not(.flow-symbol) {
+  display: block;
+  font-size: 11px;
+  color: #6b8093;
+  max-width: 134px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.flow-card .react-flow__handle {
+  width: 14px;
+  height: 14px;
+  background: #fff;
+  border: 3px solid #198b7c;
+}
+.flow-board .react-flow__controls-button {
+  padding: 5px;
+  border-radius: 0;
+}
+.flow-board .react-flow__edge.selected path.react-flow__edge-path {
+  stroke: #bd511b !important;
+}
+.flow-settings {
+  width: clamp(260px, 30%, 430px);
+  border-left: 1px solid #dce3ea;
+  padding: 16px;
+}
+.flow-settings fieldset {
+  margin-top: 18px;
+  min-width: 0;
+}
+.flow-settings label {
+  font-size: 12px;
+  font-weight: 600;
+  display: block;
+  margin: 12px 0;
+}
+.flow-settings input,
+.flow-settings select,
+.flow-settings textarea {
+  width: 100%;
+  border: 1px solid #cedae4;
+  padding: 8px;
+  border-radius: 7px;
+  display: block;
+  margin-top: 4px;
+  background: #fff;
+  font-weight: 400;
+}
+.flow-settings textarea {
+  background: #112338;
+  color: #d6ffef;
+  min-height: 240px;
+  font: 13px/1.6 monospace;
+}
+.flow-settings .flow-remove {
+  margin-top: 16px;
+  color: #b43737;
+}
+@container (max-width:850px) {
+  .flow-settings {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 10;
+    width: min(340px, 95%);
+    box-shadow: -6px 0 18px #24344912;
+  }
+  .flow-hint {
+    display: none;
+  }
+}
+@container (max-width:590px) {
+  .flow-body {
+    flex-direction: column;
+  }
+  .flow-library {
+    display: flex;
+    width: 100%;
+    overflow-x: auto;
+    flex: none;
+    height: 96px;
+    gap: 12px;
+    padding: 4px 8px;
+  }
+  .flow-library > div {
+    display: flex;
+    gap: 5px;
+  }
+  .flow-library button {
+    flex-direction: column;
+    width: 95px;
+    justify-content: start;
+    text-align: center;
+    line-height: 1.15;
+  }
+  .flow-library button > svg,
+  .flow-library small,
+  .flow-library h3,
+  .flow-library p {
+    display: none;
+  }
+  .flow-empty {
+    top: 16%;
+  }
+}
+
+.flow-search {
+  border: 1px solid #cbdbe3;
+  width: 100%;
+  margin-top: 10px;
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+.flow-library sup {
+  color: #92400e;
+  background: #fff5d8;
+  padding: 3px;
+  border-radius: 4px;
+  font-size: 10px;
+  top: 0;
+}
+.etl-result-tabs,
+.etl-import {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.etl-import {
+  padding: 16px;
+  background: #fff;
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+.etl-import h2,
+.etl-import p {
+  width: 100%;
+}
+.etl-result-tabs button,
+.etl-import button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #edf4f6;
+  font-weight: 600;
+}
+.etl-result-tabs button[aria-pressed="true"],
+.etl > section .etl-line button {
+  color: #fff;
+  background: #086c61;
+}
+.flow-settings fieldset > button {
+  margin-bottom: 8px;
+}
+.flow-settings fieldset > p[role="status"] {
+  background: #fff4d8;
+  padding: 9px;
+  color: #754412;
+}

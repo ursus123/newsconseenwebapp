@@ -1,3 +1,4 @@
+import { PublishedReports } from "./ETL";
 import React, { useState, useEffect, useRef } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -924,6 +925,7 @@ export default function Reports() {
         {/* Tab strip — visible on folders and pinned-charts views */}
         {(view === "folders" || view === "pinned-charts") && (
           <div className="flex items-center gap-2 px-4 pt-3 pb-0 border-b border-slate-100">
+            <button className="text-xs text-teal-700 font-semibold" onClick={() => setView("warehouse")}>Published datasets</button>
             <button
               onClick={() => setView("ml-insights")}
               className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-t-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
@@ -960,7 +962,7 @@ export default function Reports() {
           </div>
         )}
         <div className="flex-1 overflow-hidden flex">
-        {showSetup ? (
+        {view === "warehouse" ? <PublishedReports onBack={() => setView("folders")} /> : showSetup ? (
           <WelcomeSetup currentUser={currentUser} onComplete={() => setSetupDone(true)} />
         ) : view === "superset" ? (
           <SupersetEmbed companyId={currentUser?.company_id} />

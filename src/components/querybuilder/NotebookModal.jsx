@@ -6,7 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { NotebookStore } from "./NotebookStore";
 import { UploadedDataStore } from "./UploadedDataStore";
-import { ncClient } from "@/api/ncClient";
+import { runNotebook } from "@/services/notebookRuntime";
 
 const DEFAULT_API_CONFIG = `{
   "url": "https://api.example.com/endpoint",
@@ -174,50 +174,12 @@ export default function NotebookModal({ initialType = "api", editNotebook = null
         setOutputSchema(schema);
         setOutputPreview(rows.slice(0, 5));
       } else if (cell.type === "code") {
-        // Build data context summary for the LLM
-        const masterEntries = Object.entries(masterDataSnapshot).filter(([, v]) => v?.length > 0);
-        const uploadedEntries = Object.entries(uploadedTables);
+        const tables = Object.fromEntries([
+          ...Object.entries(masterDataSnapshot),
+          ...Object.entries(uploadedTables).map(([key, table]) => [key, table.rows])
+        ].filter(([, rows]) => rows?.length))
 
-        const dataContextLines = [
-          ...masterEntries.map(([name, rows]) => {
-            const sample = rows.slice(0, 3);
-            return `Table "${name}" (${rows.length} rows): ${JSON.stringify(sample)}`;
-          }),
-          ...uploadedEntries.map(([name, tbl]) => {
-            const sample = (tbl.rows || []).slice(0, 3);
-            return `Uploaded table "${name}" (${tbl.rows?.length ?? 0} rows): ${JSON.stringify(sample)}`;
-          }),
-        ].join("\n\n");
-
-        const prompt = `You are a Python execution simulator with access to the following app data tables.
-
-When the script calls get_table("table_name"), it returns a pandas DataFrame loaded with REAL data from the app.
-
-AVAILABLE DATA:
-${dataContextLines || "(no data loaded)"}
-
-SCRIPT TO SIMULATE:
-${cell.source}
-
-Execute this script using the real data above. Return a JSON with:
-- "rows": array of result objects (max 20 rows) representing what df / print output would look like
-- "error": string if there's an error, null otherwise
-- "print_output": any print() text output
-
-Return ONLY valid JSON, no explanation.`;
-
-        const result = await ncClient.integrations.Core.InvokeLLM({
-          prompt,
-          response_json_schema: {
-            type: "object",
-            properties: {
-              rows: { type: "array", items: { type: "object" } },
-              error: { type: "string" },
-              print_output: { type: "string" },
-            },
-          },
-        });
-
+        const result = await runNotebook(tables, cell.source)
         if (result.error) throw new Error(result.error);
         const rows = result.rows || [];
         const schema = inferColumns(rows);

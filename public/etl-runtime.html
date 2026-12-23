@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Newsconseen notebook worker</title>
+<script>
+function pythonWorker() {
+  self.onmessage = async ({ data }) => {
+    try {
+      const indexURL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+      importScripts(indexURL + "pyodide.js");
+      let log = "";
+      const py = await self.loadPyodide({
+        indexURL,
+        stdout: (line) => {
+          log = (log + line + "\n").slice(-4000);
+        },
+      });
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await py.loadPackage(["pandas", "sqlite3"]);
+          py.runPython("import pandas, sqlite3");
+          break;
+        } catch (error) {
+          if (attempt === 3) throw error;
+          await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+        }
+      }
+      log = "";
+      py.globals.set("_tables", JSON.stringify(data.tables));
+      py.globals.set("_script", data.script);
+      const json = await py.runPythonAsync(`
+import json, pandas as pd, sqlite3
+inputs = {k:pd.DataFrame(v) for k,v in json.loads(_tables).items()}
+def get_table(name):
+    return inputs[name].copy()
+df = next(iter(inputs.values()),pd.DataFrame()).copy()
+def sql(query):
+    with sqlite3.connect(':memory:') as conn:
+        for name, table in inputs.items():
+            table.to_sql(name, conn, index=False)
+        return pd.read_sql_query(query, conn)
+exec(_script)
+result = globals().get("output",df)
+if len(result)>1000: raise ValueError("Maximum 1,000 output records")
+result.to_json(orient="records",date_format="iso")
+`);
+      self.postMessage({ rows: JSON.parse(json), print_output: log });
+    } catch (e) {
+      self.postMessage({ error: String(e) });
+    }
+  };
+}
+
+
+window.onmessage = ({source, data, ports}) => {
+  if (source !== parent || parent === window || !ports.length) return
+  window.onmessage = null
+  const worker = new Worker(URL.createObjectURL(new Blob(["(" + pythonWorker.toString() + ")()"], {type: "text/javascript"})))
+  worker.onmessage = e => ports[0].postMessage(e.data)
+  worker.onerror = e => ports[0].postMessage({error: e.message || "Python worker unavailable"})
+  worker.postMessage(data)
+}
+</script>

@@ -8,7 +8,7 @@ import ErrorBoundary from '@/components/shared/ErrorBoundary';
 import PageNotFound from './lib/PageNotFound';
 import EntityGraph from './pages/EntityGraph';
 import PdfToExcel from './pages/PdfToExcel';
-import Pipelines from './pages/Pipelines';
+import ETL from './pages/ETL';
 import QueryBuilder from './pages/QueryBuilder';
 import Onboarding from './pages/Onboarding';
 import Pricing from './pages/Pricing';
@@ -152,7 +152,8 @@ const AuthenticatedApp = () => {
       <Route path="/EntityGraph" element={<LayoutWrapper currentPageName="EntityGraph"><EntityGraph /></LayoutWrapper>} />
       <Route path="/QueryBuilder" element={<LayoutWrapper currentPageName="Query Builder"><QueryBuilder /></LayoutWrapper>} />
       <Route path="/PdfToExcel" element={<LayoutWrapper currentPageName="PDF to Excel"><PdfToExcel /></LayoutWrapper>} />
-      <Route path="/Pipelines" element={<LayoutWrapper currentPageName="Pipelines"><Pipelines /></LayoutWrapper>} />
+      <Route path="/ETL" element={<LayoutWrapper currentPageName="ETL"><ETL /></LayoutWrapper>} />
+      <Route path="/Pipelines" element={<Navigate replace to="/ETL" />} />
       <Route path="/Billing" element={<LayoutWrapper currentPageName="Billing"><Billing /></LayoutWrapper>} />
       <Route path="/Settings" element={<LayoutWrapper currentPageName="Settings"><Settings /></LayoutWrapper>} />
       <Route path="/DataReadiness" element={<LayoutWrapper currentPageName="Data Readiness"><DataReadiness /></LayoutWrapper>} />

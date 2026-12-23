@@ -67,7 +67,7 @@ export const DESKTOP_APPS = [
   app({ id: "kineticlayer", name: "Kinetic Layer", icon: "🧬", color: "#db2777", route: "/KineticLayer", category: "Analytics", description: "Dynamic operational layer and intelligence model.", keywords: ["kinetic", "model", "operations"], roles: adminRoles }),
   app({ id: "objectviews", name: "Object Views", icon: "🧩", color: "#6366f1", route: "/ObjectViews", category: "Analytics", description: "Reusable views over ontology objects.", keywords: ["views", "objects", "ontology"], roles: adminRoles }),
   app({ id: "datamodels", name: "Data Models", icon: "🗄️", color: "#334155", route: "/DataModels", category: "Analytics", description: "Schema, API, ontology, and data model reference.", keywords: ["schema", "api", "model", "developer"], roles: adminRoles }),
-  app({ id: "pipelines", name: "Pipelines", icon: "🧱", color: "#475569", route: "/Pipelines", category: "Analytics", description: "ETL and analytics pipeline status.", keywords: ["etl", "pipeline", "analytics"], roles: adminRoles }),
+  app({ id: "etl", name: "ETL", icon: "\u{1F5C3}", route: "/ETL", pageName: "ETL", category: "Analytics", description: "Transform data and publish warehouse datasets.", keywords: ["pipeline builder", "pipelines", "warehouse", "connectors", "notebooks", "intelligence"], roles: adminRoles }),
   app({ id: "datareadiness", name: "Data Readiness", icon: "🧹", color: "#f97316", route: "/DataReadiness", category: "Analytics", description: "Diagnose and repair data quality issues.", keywords: ["data quality", "repair", "cleanup", "readiness"], roles: adminRoles }),
 
   app({ id: "attendance", name: "Attendance", icon: "📘", color: "#3b82f6", route: "/AttendanceRegister", category: "Work Apps", pageName: "AttendanceRegister", description: "Attendance register for schools, teams, programs, and shifts.", keywords: ["attendance", "register", "class"], roles: allRoles, isCreateTarget: true }),
@@ -115,6 +115,7 @@ export const QUICK_CREATE_ACTIONS = [
 ];
 
 export function getDesktopApp(appId) {
+  if (appId === "pipelines") appId = "etl";
   return DESKTOP_APPS.find((candidate) => candidate.id === appId);
 }
 
