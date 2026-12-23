@@ -38,3 +38,9 @@ Select a Connector on the canvas to browse the same provider directory and forms
 - Synced table attaches an existing company table, including rows from other imports. The displayed connection name is a label. Running the pipeline reads that table without logging in to the provider.
 - When the connector API cannot be reached the panel shows the built-in catalog. Live operations require the connector API. Passwords and connection strings are not stored in pipeline definitions by these forms.
 - Run `node scripts/verify-connector-panel.mjs` with the acceptance test password in ACCEPTANCE_PASSWORD to check catalog selection, setup and local preview without saving records.
+
+## API inputs
+
+In Pipeline Builder select Extract ? APIs. Connected API notebooks from Query Builder on this device appear first. Select an individual HTTPS GET cell and confirm the local request at preview time. The shared pipeline stores the notebook and cell identifiers, not the saved credentials or URL. Reconnect on another device if necessary.
+
+The built-in list uses Query Builder's existing API tables. Search by provider or topic, select a table, review its public parameters and preview the step. Parameters are stored with pipeline versions. Each API block uses its own parameters, even when two blocks call the same provider. Sources marked Via Railway depend on the Newsconseen API service. Provider access, browser cross-origin rules and rate limits can affect individual sources.

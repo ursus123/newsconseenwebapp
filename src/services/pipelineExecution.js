@@ -56,7 +56,7 @@ export async function executePipeline(
     results = [];
   const cache = new Map();
   async function table(key, id) {
-    const token = ["file", "sample"].includes(key) ? id : key;
+    const token = ["file", "sample", "api"].includes(key) ? id : key;
     if (!cache.has(token)) cache.set(token, await read(key, id));
     return cache.get(token);
   }

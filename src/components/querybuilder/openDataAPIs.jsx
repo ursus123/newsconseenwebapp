@@ -33,6 +33,7 @@ async function geocode(city) {
 
 // Parse simple WHERE clause into key=value map
 function parseWhere(sql, tableName) {
+  if (sql && typeof sql === "object") return sql;
   const whereMatch = sql.match(new RegExp(`FROM\\s+${tableName}\\s+WHERE\\s+(.+)$`, "i"));
   if (!whereMatch) return {};
   const params = {};
@@ -161,7 +162,7 @@ async function fetchMedInteractions(sql) {
   const p = parseWhere(sql, "medications_interactions");
   const drug1 = p.drug1, drug2 = p.drug2;
   if (!drug1 || !drug2) throw new Error("medications_interactions requires WHERE drug1='...' AND drug2='...'");
-  const res = await fetch(`${RAILWAY_BASE}/medications/interactions`, {
+  const res = await fetch(`${RAILWAY_URL}/medications/interactions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ drug1, drug2 }),
@@ -178,7 +179,7 @@ async function fetchMedLabel(sql) {
   const p = parseWhere(sql, "medications_label");
   const name = p.name;
   if (!name) throw new Error("medications_label requires WHERE name='...'");
-  const res = await fetch(`${RAILWAY_BASE}/medications/label?name=${encodeURIComponent(name)}`);
+  const res = await fetch(`${RAILWAY_URL}/medications/label?name=${encodeURIComponent(name)}`);
   if (!res.ok) throw new Error("Medication label API error");
   const data = await res.json();
   const d = Array.isArray(data) ? data[0] : data;
@@ -367,6 +368,16 @@ export async function fetchOpenDataTable(tableName, sql) {
     case "osm_nearby":               return fetchOsmNearby(sql);
     case "weather_current":          return fetchWeatherCurrent(sql);
     case "weather_forecast":         return fetchWeatherForecast(sql);
+    case "medications_api":
+    case "medications_recalls": {
+      const { name } = parseWhere(sql,tableName)
+      if (!name) throw Error("Enter a medication name.")
+      const route=tableName==="medications_api"?"search?q=":"recalls?name="
+      const response=await fetch(RAILWAY_URL+"/medications/"+route+encodeURIComponent(name))
+      if(!response.ok)throw Error("Medication service unavailable (HTTP "+response.status+")")
+      const data=await response.json()
+      return Array.isArray(data)?data:data.results||data.data||[]
+    }
     case "medications_interactions": return fetchMedInteractions(sql);
     case "medications_label":        return fetchMedLabel(sql);
     case "worldbank_indicators":     return fetchWorldBank(sql);

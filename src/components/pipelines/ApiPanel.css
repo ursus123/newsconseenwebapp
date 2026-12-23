@@ -1,0 +1,55 @@
+.api-panel {
+  --cp-width: 414px;
+}
+.api-panel h4 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #526b81;
+  font-weight: 700;
+  margin: 14px 0 8px;
+}
+.api-panel .api-choice {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+  gap: 10px;
+  border: 1px solid #dce6ec;
+  margin-bottom: 6px;
+  padding: 10px;
+}
+.api-panel .api-choice:hover {
+  border-color: #41ac99;
+  background: #f2faf8;
+}
+.api-choice > span:nth-child(2) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.api-choice small {
+  display: block;
+  color: #64798d;
+  font-size: 11px;
+  font-weight: 400;
+  margin-top: 3px;
+}
+.api-choice .cp-mark {
+  background: #e4f6f1;
+  color: #087968;
+}
+.api-panel details .cp-mark {
+  background: #edf3ff;
+  color: #315eab;
+}
+.api-panel .cp-label {
+  text-transform: capitalize;
+}
+.api-panel .cp-label input {
+  text-transform: none;
+}
+
+.api-panel details{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.api-panel .api-choice{white-space:normal;min-width:0}
+.api-panel .api-choice>span:nth-child(2){min-width:0}
+.api-panel .cp-content{width:100%}

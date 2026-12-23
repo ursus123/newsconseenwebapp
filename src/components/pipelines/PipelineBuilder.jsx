@@ -1,3 +1,4 @@
+import ApiPanel from "./ApiPanel";
 import ConnectorPanel, { ProviderMark } from "./ConnectorPanel";
 import React, { useState } from "react";
 import {
@@ -417,6 +418,7 @@ const types = {
   ),
   union: ["Union", Layers],
   validate: ["Validate fields", CheckCircle2],
+  api: ["APIs", Globe],
   connector: ["Connector", Plug],
   table: ["App or master table", Table2],
   file: ["JSON file", FileJson],
@@ -528,6 +530,7 @@ function Board({
   const flow = useReactFlow();
   const node = nodes.find((n) => n.id === selected);
   const data = node?.data;
+  const InputPanel = data?.kind === "api" ? ApiPanel : ConnectorPanel;
   const file = files[selected];
   const [search, setSearch] = useState("");
   const parents = edges
@@ -786,8 +789,8 @@ function Board({
             </div>
           )}
         </div>
-        {data?.kind === "connector" && (
-          <ConnectorPanel
+        {["api", "connector"].includes(data?.kind) && (
+          <InputPanel
             key={selected}
             company={company}
             data={data}
@@ -816,7 +819,7 @@ function Board({
             }}
           />
         )}
-        {data && data.kind !== "connector" && (
+        {data && !["api", "connector"].includes(data.kind) && (
           <aside className="flow-settings">
             <div>
               <SymbolIcon kind={data.kind} />

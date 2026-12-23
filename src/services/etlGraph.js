@@ -1,5 +1,5 @@
 export const stage = (kind) =>
-  ["connector", "table", "file", "snapshot"].includes(kind)
+  ["api", "connector", "table", "file", "snapshot"].includes(kind)
     ? "source"
     : [
           "Python",

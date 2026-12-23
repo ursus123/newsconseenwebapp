@@ -1,3 +1,4 @@
+import { readApi } from "@/services/apiSources";
 import PipelineBuilder from "@/components/pipelines/PipelineBuilder";
 import { executePipeline } from "@/services/pipelineExecution";
 
@@ -238,6 +239,8 @@ function Workspace({ company, reports }) {
   async function read(key, id) {
     const sample = samples[id],
       file = files[id];
+    if (key === "api")
+      return readApi(config.nodes.find((n) => n.id === id).data);
     if (key === "sample") return validateRows(sample?.rows);
     if (key === "file") {
       if (!file) throw Error("Choose a JSON file.");
@@ -274,7 +277,9 @@ function Workspace({ company, reports }) {
             ? files[id]?.name || "JSON file"
             : data.source === "sample"
               ? samples[id]?.name || "sample"
-              : data.source || data.kind
+              : data.kind === "api"
+                ? data.caption
+                : data.source || data.kind
           : data.kind,
       )
       .join(" / ");
