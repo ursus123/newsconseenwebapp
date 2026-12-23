@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+﻿import React, { useState } from "react";
 import {
   Globe,
+  Plus,
   ChevronRight,
   Search,
   X,
@@ -11,7 +12,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
-import { connectionList } from "@/services/apiExtraction";
+import { connectionList, fetchConnection } from "@/services/apiExtraction";
 import { apiSources } from "@/services/apiSources";
 import "./ApiPanel.css";
 
@@ -24,6 +25,58 @@ export default function ApiPanel({
   busy,
 }) {
   const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState("");
+  async function connect(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const name = fields.get("apiName").trim();
+    const url = fields.get("endpoint").trim();
+    if (!name) return setError("Enter a connection name.");
+    const id = "api_" + crypto.randomUUID().replaceAll("-", "");
+    const cell = {
+      id: crypto.randomUUID(),
+      type: "api_config",
+      status: "idle",
+      output: null,
+      source: JSON.stringify(
+        { url, method: "GET", headers: {}, params: {} },
+        null,
+        2,
+      ),
+    };
+    const notebook = {
+      id,
+      name,
+      type: "api",
+      cells: [cell],
+      connected: true,
+      outputSchema: [],
+      updatedAt: new Date().toISOString(),
+    };
+    const notebooks = { [id]: notebook };
+    const [item] = connectionList(notebooks);
+    if (!item.allowed)
+      return setError("Use an HTTPS URL without a username or password.");
+    setTesting(true);
+    setError("");
+    try {
+      await fetchConnection(item, notebooks, () => true);
+      NotebookStore.set(id, notebook);
+      setAdding(false);
+      setQuery("");
+      choose(item);
+    } catch (err) {
+      setError(
+        err.name === "QuotaExceededError"
+          ? "Device storage is full. Free some space and retry."
+          : "Could not connect. Check the URL and make sure the API allows browser requests and returns JSON.",
+      );
+    } finally {
+      setTesting(false);
+    }
+  }
   const [browse, setBrowse] = useState(!data.source);
   const matches = (str) =>
     str.toLowerCase().includes(query.trim().toLowerCase());
@@ -69,14 +122,67 @@ export default function ApiPanel({
               : current?.host || selected?.category || "Query Builder"}
           </p>
         </div>
-        <button aria-label="Close settings" onClick={close}>
+        <button disabled={testing} aria-label="Close settings" onClick={close}>
           <X size={17} />
         </button>
       </header>
-      <fieldset disabled={busy} key={String(browse)} className="cp-content">
-        {browse ? (
+      <fieldset
+        disabled={busy || testing}
+        key={String(browse)}
+        className="cp-content"
+      >
+        {adding ? (
+          <form className="cp-binding" onSubmit={connect}>
+            <h3>Add custom API</h3>
+            <p>
+              Connect a public HTTPS endpoint that returns JSON. The name and
+              URL are saved in Query Builder on this device. Leave secrets out
+              of the URL.
+            </p>
+            <label className="cp-label">
+              Connection name
+              <input
+                name="apiName"
+                required
+                autoFocus
+                placeholder="City weather"
+                maxLength={100}
+              />
+            </label>
+            <label className="cp-label">
+              Endpoint URL
+              <input
+                name="endpoint"
+                type="url"
+                required
+                placeholder="https://example.org/weather?city=Paris"
+              />
+            </label>
+            {error && (
+              <p className="cp-offline" role="alert">
+                {error}
+              </p>
+            )}
+            <button type="submit" className="cp-primary">
+              <Link2 size={15} />
+              {testing ? "Testing…" : "Test GET and save"}
+            </button>
+            <button type="button" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+          </form>
+        ) : browse ? (
           <>
             <div className="cp-tools">
+              <button
+                className="cp-primary api-add"
+                onClick={() => {
+                  setError("");
+                  setAdding(true);
+                }}
+              >
+                <Plus size={16} /> Add custom API
+              </button>
               <label>
                 <Search size={16} />
                 <input
@@ -113,7 +219,7 @@ export default function ApiPanel({
                 <p>
                   {query
                     ? "No matching saved connections."
-                    : "No connected API notebooks on this device. Connect an API in Query Builder or choose a built-in source below."}
+                    : "Add a custom API above or choose a built-in source below."}
                 </p>
               )}
               <h4>Built into Newsconseen</h4>
@@ -203,11 +309,11 @@ export default function ApiPanel({
         )}
       </fieldset>
       <footer>
-        <button disabled={busy} onClick={remove}>
+        <button disabled={busy || testing} onClick={remove}>
           <Trash2 size={14} />
           Remove step
         </button>
-        {browse && data.source && (
+        {browse && !adding && data.source && (
           <button onClick={() => setBrowse(false)}>Keep current API</button>
         )}
       </footer>
