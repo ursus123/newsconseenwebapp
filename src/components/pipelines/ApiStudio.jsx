@@ -15,7 +15,13 @@ import {
   Save,
 } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
-import { executeRequest, connectionList } from "@/services/apiExtraction";
+import DataPreview from "./DataPreview";
+import { validateRows } from "@/services/etl";
+import {
+  executeRequest,
+  connectionList,
+  privateSettings,
+} from "@/services/apiExtraction";
 import { readApi } from "@/services/apiSources";
 import {
   inspect,
@@ -23,6 +29,7 @@ import {
   defaultPath,
   displayPath,
   childPath,
+  simplifyNames,
 } from "@/services/apiMapping";
 import "./ApiStudio.css";
 
@@ -51,6 +58,17 @@ function initial(data) {
   const cell = notebook?.cells.find((c) => c.id === data.cellId);
   const config = cell ? JSON.parse(cell.source) : {};
   const url = config.url ? new URL(config.url) : null;
+  if (url && privateSettings(config))
+    return {
+      protected: true,
+      name: data.caption,
+      method: "GET",
+      url: url.origin,
+      headers: [],
+      params: [],
+      body: "{}",
+      execution: "browser",
+    };
   const params = Object.entries(config.params || {});
   if (
     url &&
@@ -63,7 +81,13 @@ function initial(data) {
   }
   return {
     name: data.caption || "",
-    method: config.method || "GET",
+    method: (config.method || "GET").toUpperCase(),
+    execution:
+      !cell ||
+      (config.execution === "server" &&
+        (config.publicRequest || !Object.keys(config.headers || {}).length))
+        ? "server"
+        : "browser",
     url: url?.href || "",
     params,
     headers: Object.entries(config.headers || {}),
@@ -176,8 +200,6 @@ function Tree({ value, path = [], name = "Response", pick, active }) {
   );
 }
 const id = (p) => JSON.stringify(p);
-const render = (v) =>
-  v == null ? "null" : typeof v === "object" ? JSON.stringify(v) : String(v);
 const views = ["Table", "JSON explorer", "Schema", "Raw JSON", "Diagnostics"];
 export default function ApiStudio({
   data = {},
@@ -207,7 +229,10 @@ export default function ApiStudio({
   const current = connectionList(NotebookStore.getAll()).find(
     (c) => data.notebookId === c.notebookId && data.cellId === c.cellId,
   );
-  const editable = !data.source || current?.server;
+  const editable = !data.source || (current?.allowed && !form.protected);
+  const [hideFields, hide] = useState(false);
+  const execution = form.execution || "server";
+  const [raw, showRaw] = useState(false);
   const payload = result?.data;
   const info = result?.diagnostics;
   const schema = useMemo(
@@ -235,16 +260,30 @@ export default function ApiStudio({
     return () => dialog.close();
   }, []);
   function edit(changes) {
+    if (Object.hasOwn(changes, "url") || Object.hasOwn(changes, "method")) {
+      select(null);
+      search("");
+      setPath([]);
+      hide(false);
+    }
     setForm({ ...form, ...changes });
     setResult(null);
     notify("");
     fail("");
-    select(null);
-    setPath([]);
+    showRaw(false);
   }
   function config() {
     if (!form.name.trim()) throw Error("Enter a connection name.");
     const url = new URL(form.url.trim());
+    if (
+      privateSettings({
+        url: url.href,
+        params: pairs(form.params, "Parameter"),
+        headers: pairs(form.headers, "Header"),
+        publicRequest: true,
+      })
+    )
+      throw Error("Remove private settings and URL fragments before testing.");
     if (url.protocol !== "https:" || url.password || url.username)
       throw Error("Enter a public HTTPS endpoint without credentials.");
     const headers = pairs(form.headers, "Header");
@@ -263,7 +302,7 @@ export default function ApiStudio({
       method: form.method,
       params: pairs(form.params, "Parameter"),
       headers,
-      execution: "server",
+      execution,
       publicRequest: true,
       ...(form.method === "POST" ? { body: JSON.parse(form.body) } : {}),
     };
@@ -279,8 +318,15 @@ export default function ApiStudio({
       if (editable)
         next = await executeRequest(
           config(),
-          true,
-          (msg) => form.method === "GET" || window.confirm(msg),
+          execution === "server",
+          (msg) =>
+            form.method === "POST"
+              ? window.confirm(msg)
+              : execution === "server" && current && !current.server
+                ? window.confirm(
+                    "Send this public URL and its visible settings to the Newsconseen server? Check for secrets first.",
+                  )
+                : true,
           undefined,
           form.name,
         );
@@ -322,7 +368,7 @@ export default function ApiStudio({
   }
   function commit() {
     try {
-      project(payload, mapping);
+      const output = validateRows(project(payload, mapping));
       let update = { apiMapping: mapping };
       if (editable && (!current || JSON.stringify(form) !== original)) {
         const key = "api_" + crypto.randomUUID().replaceAll("-", "");
@@ -360,7 +406,7 @@ export default function ApiStudio({
           draftKey + company,
           JSON.stringify(drafts(company).filter((d) => d.id !== draftId)),
         );
-      apply(update);
+      apply(update, result, output);
       close();
     } catch (e) {
       fail(e.message);
@@ -368,6 +414,8 @@ export default function ApiStudio({
   }
   function pick(p) {
     setPath(p);
+    showRaw(false);
+    hide(false);
     select(null);
     search("");
     view("Table");
@@ -428,6 +476,25 @@ export default function ApiStudio({
                   />
                 </label>
                 <label>
+                  Execution
+                  <select
+                    className="as-execution"
+                    value={execution}
+                    disabled={form.method === "POST"}
+                    onChange={(e) => edit({ execution: e.target.value })}
+                  >
+                    <option value="browser">Browser</option>
+                    <option value="server">Newsconseen server</option>
+                  </select>
+                </label>
+                {current &&
+                  execution !== (current.server ? "server" : "browser") && (
+                    <p className="as-explain">
+                      Test this mode, then use it in the pipeline to save a new
+                      connection. The original stays available.
+                    </p>
+                  )}
+                <label>
                   Endpoint URL
                   <textarea
                     rows={3}
@@ -448,7 +515,7 @@ export default function ApiStudio({
                     }}
                   >
                     <option>GET</option>
-                    <option>POST</option>
+                    <option disabled={execution === "browser"}>POST</option>
                   </select>
                   <button className="as-primary" onClick={test}>
                     <Play size={14} />
@@ -496,9 +563,12 @@ export default function ApiStudio({
                   />
                 )}
                 <p>
-                  Use public values only. Requests run on the server. Drafts and
-                  connections stay on this device. Editing a saved request
-                  creates a new connection.
+                  Use public values only.{" "}
+                  {execution === "browser"
+                    ? "Browser requests require provider permission."
+                    : "POST requires the server and confirmation."}{" "}
+                  Drafts and connections stay on this device. Editing a saved
+                  request creates a new connection.
                 </p>
                 <button className="as-save" onClick={saveDraft}>
                   <Save size={14} />
@@ -507,6 +577,27 @@ export default function ApiStudio({
               </>
             ) : (
               <>
+                {form.protected && (
+                  <>
+                    <p>
+                      Private settings are hidden. Your original request stays
+                      on this device.
+                    </p>
+                    <button
+                      onClick={() =>
+                        edit({
+                          ...form,
+                          protected: false,
+                          execution: "server",
+                          url: "",
+                          name: form.name + " (public)",
+                        })
+                      }
+                    >
+                      Create public copy
+                    </button>
+                  </>
+                )}
                 <p>
                   {current
                     ? "This connection uses local Query Builder settings."
@@ -548,11 +639,17 @@ export default function ApiStudio({
             ))}
           </nav>
           {error && <div role="alert">{error}</div>}
-          {payload && (
+          {payload && !(tab === "Table" && raw) && (
             <div className="as-path">
               <code title={displayPath(path)}>{displayPath(path)}</code>
               <span>
-                {schema.count} rows / {columns.length} columns
+                {tab === "Table"
+                  ? raw
+                    ? "Original data"
+                    : schema.count > 100
+                      ? "Showing 100 of " + schema.count + " rows"
+                      : "Selected path"
+                  : schema.count + " records / " + columns.length + " fields"}
               </span>
               <button onClick={() => pick([])}>Root</button>
             </div>
@@ -627,82 +724,108 @@ export default function ApiStudio({
                 </tbody>
               </table>
             ) : (
-              <div className="as-table">
-                <div className="as-fields">
-                  <div className="as-actions">
-                    <Search size={15} />
-                    <input
-                      aria-label="Find fields"
-                      placeholder="Find fields"
-                      value={query}
-                      onChange={(e) => search(e.target.value)}
-                    />
-                    <button onClick={() => select(null)}>All</button>
-                    <button onClick={() => select([])}>None</button>
+              <div
+                className={"as-table" + (hideFields || raw ? " as-hidden" : "")}
+              >
+                <div className="as-fieldbar">
+                  <div>
+                    <button aria-pressed={!raw} onClick={() => showRaw(false)}>
+                      Mapped preview
+                    </button>
+                    <button aria-pressed={raw} onClick={() => showRaw(true)}>
+                      Raw response
+                    </button>
                   </div>
-                  {schema.fields.map((c) => {
-                    if (!filtered.includes(c)) return null;
-                    const chosen = fieldMap.get(id(c.path));
-                    return (
-                      <div key={id(c.path)}>
-                        <label title={c.name}>
-                          <input
-                            type="checkbox"
-                            checked={!!chosen}
-                            onChange={(e) =>
-                              changeColumn(c, e.target.checked ? c.name : null)
-                            }
-                          />
-                          <span>{c.name}</span>
-                        </label>
-                        {chosen ? (
-                          <input
-                            aria-label={"Rename " + c.name}
-                            value={chosen.name}
-                            onChange={(e) => changeColumn(c, e.target.value)}
-                          />
-                        ) : (
-                          <small>{c.type}</small>
-                        )}
-                        {c.types.has("array") && (
-                          <button
-                            onClick={() =>
-                              pick(childPath(payload, path, c.path))
-                            }
-                          >
-                            Rows
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="as-grid">
-                  {problem ? (
-                    <p role="alert">{problem}</p>
-                  ) : (
-                    <table>
-                      <thead>
-                        <tr>
-                          {columns.map((c) => (
-                            <th key={id(c.path)}>{c.name}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((r, i) => (
-                          <tr key={i}>
-                            {columns.map((c) => (
-                              <td key={id(c.path)}>
-                                {render(r[c.name.trim()]).slice(0, 240)}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {!raw && (
+                    <div>
+                      <button
+                        disabled={!columns.length}
+                        onClick={() => select(simplifyNames(columns))}
+                      >
+                        Simplify names
+                      </button>
+                      <button onClick={() => hide(!hideFields)}>
+                        {hideFields ? "Show fields" : "Hide fields"}
+                      </button>
+                    </div>
                   )}
                 </div>
+                {!hideFields && !raw && (
+                  <div className="as-fields">
+                    <div className="as-actions">
+                      <Search size={15} />
+                      <input
+                        aria-label="Find fields"
+                        placeholder="Find fields"
+                        value={query}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                      <button onClick={() => select(null)}>All</button>
+                      <button onClick={() => select([])}>None</button>
+                    </div>
+                    {schema.fields.map((c) => {
+                      if (!filtered.includes(c)) return null;
+                      const chosen = fieldMap.get(id(c.path));
+                      return (
+                        <div key={id(c.path)}>
+                          <label title={c.name}>
+                            <input
+                              type="checkbox"
+                              checked={!!chosen}
+                              onChange={(e) =>
+                                changeColumn(
+                                  c,
+                                  e.target.checked ? c.name : null,
+                                )
+                              }
+                            />
+                            <span>{c.name}</span>
+                          </label>
+                          {chosen ? (
+                            <input
+                              aria-label={"Rename " + c.name}
+                              value={chosen.name}
+                              onChange={(e) => changeColumn(c, e.target.value)}
+                            />
+                          ) : (
+                            <small>{c.type}</small>
+                          )}
+                          {c.types.has("array") && (
+                            <button
+                              onClick={() =>
+                                pick(childPath(payload, path, c.path))
+                              }
+                            >
+                              Rows
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {raw ? (
+                  <DataPreview
+                    key="raw"
+                    rows={project(payload, null)
+                      .slice(0, 100)
+                      .map((v) =>
+                        v && typeof v === "object" && !Array.isArray(v)
+                          ? v
+                          : { value: v },
+                      )}
+                    title="Raw response"
+                  />
+                ) : problem ? (
+                  <p role="alert">{problem}</p>
+                ) : (
+                  <DataPreview
+                    key={displayPath(path)}
+                    rows={rows}
+                    order={columns.map((c) => c.name.trim())}
+                    title="Mapped preview"
+                  />
+                )}
               </div>
             )}
           </div>
@@ -723,7 +846,13 @@ export default function ApiStudio({
         <button
           className="as-primary"
           onClick={commit}
-          disabled={busy || !payload || !!problem || schema.count > 1000}
+          disabled={
+            busy ||
+            !payload ||
+            !!problem ||
+            schema.count > 1000 ||
+            (tab === "Table" && raw)
+          }
         >
           <Check size={15} />
           Use in pipeline

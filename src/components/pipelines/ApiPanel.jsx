@@ -21,6 +21,7 @@ export default function ApiPanel({
   data,
   company,
   patch,
+  onApiPreview,
   close,
   remove,
   preview,
@@ -63,8 +64,9 @@ export default function ApiPanel({
           data={editor.existing ? data : {}}
           draft={editor.draft}
           close={() => edit(null)}
-          apply={(update) => {
+          apply={(update, result, rows) => {
             patch(update);
+            onApiPreview(update, result, rows);
             setBrowse(false);
             setQuery("");
           }}
@@ -224,6 +226,13 @@ export default function ApiPanel({
                   <p>{data.apiMapping.columns.length} selected columns</p>
                 )}
               </>
+            )}
+            {current && (
+              <p>
+                {current.method} /{" "}
+                {current.server ? "Newsconseen server" : "Browser"} /{" "}
+                {current.host}
+              </p>
             )}
             {selected ? (
               <>

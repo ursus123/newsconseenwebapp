@@ -124,3 +124,44 @@ test("POST requires confirmation and carries options and diagnostics", async (t)
   );
   assert.equal(diagnostics.status, "201");
 });
+
+import { simplifyNames } from "./apiMapping.js";
+import { privateSettings } from "./apiExtraction.js";
+test("simplified field names are unique and preserve the source path", () => {
+  const original = [
+    ["shipping", "orderID"],
+    ["billing", "orderId"],
+    ["dimensions", "item Weight"],
+    ["postal_code"],
+    ["constructor"],
+    ["value"],
+  ].map((path) => ({ path, name: path.join(".") }));
+  const simplified = simplifyNames(original);
+  assert.deepEqual(
+    simplified.map((c) => c.name),
+    [
+      "order_id",
+      "order_id_2",
+      "item_weight",
+      "postal_code",
+      "constructor_2",
+      "value",
+    ],
+  );
+  assert.deepEqual(simplified[0].path, original[0].path);
+  assert.equal(original[0].name, "shipping.orderID");
+});
+test("legacy connections with protected fields cannot be copied as public requests", () => {
+  const url = "https://example.org/data";
+  for (const config of [
+    { url: url + "?api_key=value" },
+    { url, params: { token: "xyz" } },
+    { url, headers: { Authorization: "masked" } },
+    { url, headers: { "X-Custom": "private" } },
+  ])
+    assert.equal(privateSettings(config), true);
+  assert.equal(
+    privateSettings({ url, headers: { Accept: "application/json" } }),
+    false,
+  );
+});

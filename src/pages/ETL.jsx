@@ -1,3 +1,5 @@
+import DataPreview from "@/components/pipelines/DataPreview";
+import { project } from "@/services/apiMapping";
 import ApiStudio from "@/components/pipelines/ApiStudio";
 import { parseExtractFile } from "@/services/extractFiles";
 import { readApi } from "@/services/apiSources";
@@ -77,40 +79,6 @@ async function profile() {
   if (!p.company_id || !["admin", "super_admin"].includes(p.role))
     throw Error("A company administrator account is required.");
   return p.company_id;
-}
-
-function Grid({ rows, compact }) {
-  const cols = [...new Set(rows.flatMap(Object.keys))];
-  return (
-    <div className="etl-scroll">
-      <table>
-        <thead>
-          <tr>
-            {cols.map((k) => (
-              <th key={k}>{k}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {cols.map((k) => (
-                <td key={k}>
-                  {typeof r[k] === "object"
-                    ? compact && r[k]
-                      ? Array.isArray(r[k])
-                        ? "Array (" + r[k].length + ")"
-                        : "Object (" + Object.keys(r[k]).length + " fields)"
-                      : JSON.stringify(r[k])
-                    : String(r[k] ?? "")}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 export function PublishedReports({ onBack }) {
@@ -245,6 +213,27 @@ function Workspace({ company, reports }) {
     }
   }
   const responses = React.useRef(new Map());
+  const [rawId, showRaw] = useState(null);
+  const binding = config.nodes.find((n) => n.id === preview?.id)?.data;
+  const isApi = preview?.kind === "api" && responses.current.has(preview.id);
+  const raw = isApi && rawId === preview.id;
+  function previewMapping(id, values, response, rows) {
+    responses.current.clear();
+    responses.current.set(id, response);
+    const mapped = {
+      kind: "api",
+      id,
+      rows,
+      title:
+        values.caption ||
+        config.nodes.find((n) => n.id === id)?.data.caption ||
+        "API",
+      output: false,
+    };
+    showRaw(null);
+    setResults([mapped]);
+    setPreview(mapped);
+  }
   const [exploring, explore] = useState(false);
   async function read(key, id) {
     const sample = samples[id],
@@ -314,6 +303,7 @@ function Workspace({ company, reports }) {
   }
   async function run(stop) {
     responses.current.clear();
+    showRaw(null);
     setPreview(null);
     setResults([]);
     const output = await executePipeline(config, {
@@ -492,6 +482,7 @@ function Workspace({ company, reports }) {
             setSamples(copy);
           }}
           graph={config}
+          onApiPreview={previewMapping}
           change={(patch, layout) =>
             layout ? setConfig((old) => ({ ...old, ...patch })) : update(patch)
           }
@@ -628,10 +619,7 @@ function Workspace({ company, reports }) {
                   </button>
                 ))}
               </div>
-              <p>
-                {Object.keys(preview.rows[0] || {}).length} columns /{" "}
-                {preview.rows.length} rows
-              </p>
+
               {destination && (
                 <div className="etl-line">
                   <input
@@ -655,41 +643,77 @@ function Workspace({ company, reports }) {
             {preview.rows.length} rows
           </h2>
           {preview.log && <pre>{preview.log}</pre>}
-          {preview.kind === "api" && responses.current.has(preview.id) && (
-            <>
-              <button
-                disabled={busy}
-                onClick={() => explore(true)}
-                style={{
-                  background: "#076b60",
-                  color: "white",
-                  padding: "8px 12px",
-                  borderRadius: 8,
-                  marginBottom: 10,
-                }}
-              >
-                Explore response
-              </button>
-              {exploring && (
-                <ApiStudio
-                  company={company}
-                  data={config.nodes.find((n) => n.id === preview.id).data}
-                  existing={responses.current.get(preview.id)}
-                  close={() => explore(false)}
-                  apply={(values) =>
-                    update({
-                      nodes: config.nodes.map((n) =>
-                        n.id === preview.id
-                          ? { ...n, data: { ...n.data, ...values } }
-                          : n,
-                      ),
-                    })
-                  }
-                />
-              )}
-            </>
+
+          {isApi && (
+            <p>
+              {binding?.apiMapping
+                ? "Mapped output feeds the next step. Raw response shows the provider data before mapping."
+                : "No mapping applied. Explore the response to select columns for the next step."}
+            </p>
           )}
-          <Grid rows={preview.rows} compact={preview.kind === "api"} />
+          <DataPreview
+            title={raw ? "Raw response" : preview.title}
+            key={String(preview.id) + raw}
+            rows={
+              raw
+                ? project(responses.current.get(preview.id).data, null).map(
+                    (v) =>
+                      v && typeof v === "object" && !Array.isArray(v)
+                        ? v
+                        : { value: v },
+                  )
+                : preview.rows
+            }
+            order={
+              !raw && isApi && binding?.apiMapping
+                ? binding.apiMapping.columns.map((c) => c.name.trim())
+                : undefined
+            }
+            toolbar={
+              isApi && (
+                <>
+                  <button
+                    className="dp-edit"
+                    disabled={busy}
+                    onClick={() => explore(true)}
+                  >
+                    Explore response
+                  </button>
+                  {binding?.apiMapping && (
+                    <>
+                      <button aria-pressed={!raw} onClick={() => showRaw(null)}>
+                        Mapped output
+                      </button>
+                      <button
+                        aria-pressed={raw}
+                        onClick={() => showRaw(preview.id)}
+                      >
+                        Raw response
+                      </button>
+                    </>
+                  )}
+                </>
+              )
+            }
+          />
+          {isApi && exploring && (
+            <ApiStudio
+              company={company}
+              data={binding}
+              existing={responses.current.get(preview.id)}
+              close={() => explore(false)}
+              apply={(values, response, rows) => {
+                update({
+                  nodes: config.nodes.map((n) =>
+                    n.id === preview.id
+                      ? { ...n, data: { ...n.data, ...values } }
+                      : n,
+                  ),
+                });
+                previewMapping(preview.id, values, response, rows);
+              }}
+            />
+          )}
         </section>
       )}
       {tab === "Monitoring" && (

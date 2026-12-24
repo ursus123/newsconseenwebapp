@@ -548,6 +548,7 @@ function Board({
   files,
   onFile,
   onConnector,
+  onApiPreview,
 }) {
   const { nodes, edges } = graph;
   const [selected, select] = useState(null);
@@ -711,7 +712,9 @@ function Board({
   function keys(e) {
     if (
       busy ||
-      e.target.closest("input,textarea,select,[contenteditable],aside,dialog") ||
+      e.target.closest(
+        "input,textarea,select,[contenteditable],aside,dialog",
+      ) ||
       e.altKey
     )
       return;
@@ -1230,6 +1233,9 @@ function Board({
             busy={busy}
             sources={sources}
             patch={patch}
+            onApiPreview={(values, result, rows) =>
+              onApiPreview(selected, values, result, rows)
+            }
             attach={(rows, name, binding) => {
               onConnector(selected, rows, name);
               patch(binding);

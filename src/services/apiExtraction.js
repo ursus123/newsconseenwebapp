@@ -175,3 +175,22 @@ export async function executeRequest(
     );
   return { data, diagnostics };
 }
+
+export function privateSettings(config) {
+  const sensitive =
+    /token|auth|key|secret|signature|credential|passw|session|cookie|bearer|^sig$/i;
+  const url = new URL(config.url);
+  return !!(
+    url.username ||
+    url.password ||
+    url.hash ||
+    [...url.searchParams.keys(), ...Object.keys(config.params || {})].some(
+      (k) => sensitive.test(k),
+    ) ||
+    Object.keys(config.headers || {}).some(
+      (k) =>
+        sensitive.test(k) ||
+        (!config.publicRequest && !/^accept(-language)?$/i.test(k)),
+    )
+  );
+}

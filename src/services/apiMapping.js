@@ -113,3 +113,22 @@ export function project(data, mapping, limit = 1000) {
     ),
   );
 }
+
+export function simplifyNames(columns) {
+  const used = new Set(["__proto__", "constructor", "prototype"]);
+  return columns.map((column) => {
+    const leaf = String(column.path.at(-1) ?? "value");
+    const base =
+      leaf
+        .normalize("NFKC")
+        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .replace(/[^\p{L}\p{N}]+/gu, "_")
+        .replace(/^_+|_+$/g, "")
+        .toLowerCase() || "value";
+    let name = base;
+    for (let i = 2; used.has(name); i++) name = base + "_" + i;
+    used.add(name);
+    return { ...column, name };
+  });
+}
