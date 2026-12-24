@@ -79,3 +79,45 @@ test("two APIs keep distinct input data and work through pipeline serialization"
     { id: other.id },
   ]);
 });
+
+test("server GET sends only the URL with admin authorization and propagates errors", async (t) => {
+  const saved = {
+    n: {
+      type: "api",
+      connected: true,
+      name: "public",
+      id: "n",
+      cells: [
+        {
+          id: "c",
+          type: "api_config",
+          source: JSON.stringify({
+            url: "https://example.org/data",
+            execution: "server",
+          }),
+        },
+      ],
+    },
+  };
+  const [binding] = connectionList(saved);
+  const mock = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/etl");
+    assert.equal(init.headers.Authorization, "Bearer session");
+    assert.deepEqual(JSON.parse(init.body), {
+      url: "https://example.org/data",
+    });
+    return Response.json({ data: [{ id: 5 }] });
+  });
+  const run = () =>
+    fetchConnection(
+      binding,
+      saved,
+      () => true,
+      async () => "session",
+    );
+  assert.deepEqual(await run(), [{ id: 5 }]);
+  mock.mock.mockImplementation(async () =>
+    Response.json({ error: "Provider returned HTTP 503" }, { status: 502 }),
+  );
+  await assert.rejects(run(), /HTTP 503/);
+});

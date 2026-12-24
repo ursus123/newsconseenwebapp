@@ -44,3 +44,13 @@ Select a Connector on the canvas to browse the same provider directory and forms
 In Pipeline Builder select Extract ? APIs. Connected API notebooks from Query Builder on this device appear first. Select an individual HTTPS GET cell and confirm the local request at preview time. The shared pipeline stores the notebook and cell identifiers, not the saved credentials or URL. Reconnect on another device if necessary.
 
 The built-in list uses Query Builder's existing API tables. Search by provider or topic, select a table, review its public parameters and preview the step. Parameters are stored with pipeline versions. Each API block uses its own parameters, even when two blocks call the same provider. Sources marked Via Railway depend on the Newsconseen API service. Provider access, browser cross-origin rules and rate limits can affect individual sources.
+
+## Server execution for new custom APIs
+
+Extract > APIs > Add custom API stores a public GET connection with execution set to server. Testing and subsequent ETL previews post only the URL to /api/etl with the current Supabase session. Use public URLs only. Never include secrets in query strings. Older local connections and connections with custom headers keep browser execution. Built-in sources retain their existing adapters.
+
+Deploy api/etl.py with the Vite site on Vercel. The function uses the same VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY as the frontend. It checks the user and company administrator profile before making requests. A standalone Vite preview does not serve the Python function.
+
+Only HTTPS on port 443 with public IPv4 resolution is supported. The handler pins a validated IP and checks TLS for the original hostname. It follows up to three same-host redirects. Cross-host redirects return an error showing the destination host. Provider requests never receive the app session. Responses must be JSON objects or arrays within 4.5 MB. Existing pipeline batch limits still apply.
+
+Run python -B -m unittest discover -s tests -p test_etl_api.py and node --test src/services/apiExtraction.test.js. For a live metadata preview use https://api.datacite.org/dois/10.7910/DVN/42MVDX. This returns a dataset description, not vote records.

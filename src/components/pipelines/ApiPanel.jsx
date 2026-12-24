@@ -41,7 +41,7 @@ export default function ApiPanel({
       status: "idle",
       output: null,
       source: JSON.stringify(
-        { url, method: "GET", headers: {}, params: {} },
+        { url, execution: "server", method: "GET", headers: {}, params: {} },
         null,
         2,
       ),
@@ -71,7 +71,7 @@ export default function ApiPanel({
       setError(
         err.name === "QuotaExceededError"
           ? "Device storage is full. Free some space and retry."
-          : "Could not connect. Check the URL and make sure the API allows browser requests and returns JSON.",
+          : err.message || "Could not connect to the extraction service.",
       );
     } finally {
       setTesting(false);
@@ -136,9 +136,9 @@ export default function ApiPanel({
           <form className="cp-binding" onSubmit={connect}>
             <h3>Add custom API</h3>
             <p>
-              Connect a public HTTPS endpoint that returns JSON. The name and
-              URL are saved in Query Builder on this device. Leave secrets out
-              of the URL.
+              Newsconseen servers fetch public HTTPS JSON. The name and URL are
+              saved in Query Builder on this device. Leave secrets out of the
+              URL.
             </p>
             <label className="cp-label">
               Connection name
@@ -312,7 +312,9 @@ export default function ApiPanel({
             ) : (
               <p>
                 {current?.allowed
-                  ? "Reads the current GET configuration from this device. Credentials stay out of the pipeline."
+                  ? current.server
+                    ? "Server GET / Public JSON. The server reads this URL on each preview."
+                    : "Reads the current GET configuration from this device. Credentials stay out of the pipeline."
                   : "This connection is unavailable. Choose another API or reconnect in Query Builder."}
               </p>
             )}
