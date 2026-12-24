@@ -120,17 +120,20 @@ export default function ConnectorPanel({
   const configured = (id) => !!scheduleByConnector[id];
   const scheduledKey =
     schedule?.entity_type === "people" ? "persons" : schedule?.entity_type;
-  const visible = providers.filter(
-    (c) =>
-      (filter === "All" ||
-        (filter === "Configured"
-          ? configured(c.id)
-          : recent.includes(c.id) || !!lastRunByConnector[c.id])) &&
-      [c.name, c.id, CATEGORY_LABELS[c.category], c.description]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
-  );
+  const [category, setCategory] = useState("");
+  const visible = providers
+    .filter((c) => !category || c.category === category)
+    .filter(
+      (c) =>
+        (filter === "All" ||
+          (filter === "Configured"
+            ? configured(c.id)
+            : recent.includes(c.id) || !!lastRunByConnector[c.id])) &&
+        [c.name, c.id, CATEGORY_LABELS[c.category], c.description]
+          .join(" ")
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()),
+    );
   const categories = filter === "Recent" ? ["recent"] : sortedCategories;
   function choose(c) {
     setSelected(c.id);
@@ -259,6 +262,21 @@ export default function ConnectorPanel({
               </div>
             </div>
             <div className="cp-list">
+              {data.kind !== "database" && (
+                <select
+                  className="extract-category"
+                  aria-label="Connector category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
+                  <option value="">All categories</option>
+                  {sortedCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {CATEGORY_LABELS[c] || c}
+                    </option>
+                  ))}
+                </select>
+              )}
               {catalogData.offline && (
                 <p className="cp-offline" role="status">
                   Built-in catalog / Live service unavailable. Use a local file

@@ -85,6 +85,7 @@ export default function ApiPanel({
     (c) => c.notebookId === data.notebookId && c.cellId === data.cellId,
   );
   const selected = apiSources.find((a) => a.table === data.apiTable);
+  const [scope, setScope] = useState("All");
   const visible = apiSources.filter((a) =>
     matches([a.label, a.provider, a.table, a.category].join(" ")),
   );
@@ -194,67 +195,86 @@ export default function ApiPanel({
               </label>
             </div>
             <div className="cp-list">
-              <h4>Connected in Query Builder</h4>
-              {local.map((c) => (
-                <button
-                  className="api-choice"
-                  disabled={!c.allowed}
-                  key={c.notebookId + ":" + c.cellId}
-                  onClick={() => choose(c)}
-                >
-                  <span className="cp-mark">
-                    <Link2 size={16} />
-                  </span>
-                  <span>
-                    {c.label}
-                    <small>
-                      {c.method} · {c.host}{" "}
-                      {!c.allowed && " · Requires HTTPS GET"}
-                    </small>
-                  </span>
-                  <ChevronRight size={14} />
-                </button>
-              ))}
-              {!local.length && (
-                <p>
-                  {query
-                    ? "No matching saved connections."
-                    : "Add a custom API above or choose a built-in source below."}
-                </p>
-              )}
-              <h4>Built into Newsconseen</h4>
-              {!visible.length && <p>No matching built-in APIs.</p>}
-              {[...new Set(visible.map((a) => a.category))].map((category) => {
-                const items = visible.filter((a) => a.category === category);
-                return (
-                  <details key={category + query} open>
-                    <summary>
-                      <ChevronDown size={14} />
-                      {category}
-                      <span>{items.length}</span>
-                    </summary>
-                    {items.map((item) => (
-                      <button
-                        key={item.table}
-                        className="api-choice"
-                        onClick={() => choose(item)}
-                      >
-                        <span className="cp-mark">
-                          <Globe size={16} />
-                        </span>
-                        <span>
-                          {item.label}
-                          <small>
-                            {item.railway ? "Via Railway · " : ""}
-                            {item.provider}
-                          </small>
-                        </span>
-                        <ChevronRight size={14} />
-                      </button>
-                    ))}
-                  </details>
-                );
-              })}
+              <nav className="extract-tabs">
+                {["All", "Connected", "Built-in"].map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={scope === t}
+                    onClick={() => setScope(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </nav>
+              <section hidden={scope === "Built-in"}>
+                <h4>Connected in Query Builder ({local.length})</h4>
+                {local.map((c) => (
+                  <button
+                    className="api-choice"
+                    disabled={!c.allowed}
+                    key={c.notebookId + ":" + c.cellId}
+                    onClick={() => choose(c)}
+                  >
+                    <span className="cp-mark">
+                      <Link2 size={16} />
+                    </span>
+                    <span>
+                      {c.label}
+                      <small>
+                        {c.method} · {c.host}{" "}
+                        {!c.allowed && " · Requires HTTPS GET"}
+                      </small>
+                    </span>
+                    <ChevronRight size={14} />
+                  </button>
+                ))}
+                {!local.length && (
+                  <p>
+                    {query
+                      ? "No matching saved connections."
+                      : "Add a custom API above or choose a built-in source below."}
+                  </p>
+                )}
+              </section>
+              <section hidden={scope === "Connected"}>
+                <h4>Built into Newsconseen ({visible.length})</h4>
+                {!visible.length && <p>No matching built-in APIs.</p>}
+                {[...new Set(visible.map((a) => a.category))].map(
+                  (category) => {
+                    const items = visible.filter(
+                      (a) => a.category === category,
+                    );
+                    return (
+                      <details key={category + query} open>
+                        <summary>
+                          <ChevronDown size={14} />
+                          {category}
+                          <span>{items.length}</span>
+                        </summary>
+                        {items.map((item) => (
+                          <button
+                            key={item.table}
+                            className="api-choice"
+                            onClick={() => choose(item)}
+                          >
+                            <span className="cp-mark">
+                              <Globe size={16} />
+                            </span>
+                            <span>
+                              {item.label}
+                              <small>
+                                {item.railway ? "Via Railway · " : ""}
+                                {item.provider}
+                              </small>
+                            </span>
+                            <ChevronRight size={14} />
+                          </button>
+                        ))}
+                      </details>
+                    );
+                  },
+                )}
+              </section>
             </div>
           </>
         ) : (

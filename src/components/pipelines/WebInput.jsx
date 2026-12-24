@@ -7,7 +7,18 @@ export default function WebInput({ file, attach }) {
   const [links, setLinks] = useState([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [tables, setTables] = useState([]);
+  const current = React.useRef(null);
+  React.useEffect(
+    () => () => {
+      current.current = null;
+    },
+    [],
+  );
   async function discover(value) {
+    const request = Symbol();
+    current.current = request;
+    setTables([]);
     setLoading(true);
     setMessage("");
     setLinks([]);
@@ -38,6 +49,13 @@ export default function WebInput({ file, attach }) {
         const template = document.createElement("template");
         template.innerHTML = await blob.text();
         const found = new Map();
+        const available = Array.from(
+          template.content.querySelectorAll("table"),
+        ).filter(
+          (t) =>
+            t.rows.length > 1 && !t.querySelector("[colspan],[rowspan],table"),
+        );
+        setTables(available);
         for (const a of template.content.querySelectorAll("a[href]")) {
           try {
             const link = publicUrl(a.getAttribute("href"), url);
@@ -51,7 +69,7 @@ export default function WebInput({ file, attach }) {
           }
         }
         setLinks([...found]);
-        if (!found.size)
+        if (!found.size && !available.length)
           setMessage(
             "No CSV, Excel or JSON links found. Try a direct file URL.",
           );
@@ -71,6 +89,7 @@ export default function WebInput({ file, attach }) {
         if (!ext) throw Error("Use a CSV, Excel or JSON download link.");
         name += "." + ext;
       }
+      if (current.current !== request) return;
       attach(new File([blob], name, { type }));
       setAddress(url.href);
     } catch (error) {
@@ -94,14 +113,15 @@ export default function WebInput({ file, attach }) {
           value={address}
           onChange={(e) => {
             setAddress(e.target.value);
+            setTables([]);
             setLinks([]);
             setMessage("");
           }}
         />
       </label>
       <p>
-        Public HTTPS only. Discover download links or attach a direct file. URLs
-        and downloads stay in this session.
+        Public HTTPS only. Find tables and download links or attach a direct
+        file. URLs and downloads stay in this session.
       </p>
       <button
         className="flow-run"
@@ -111,6 +131,55 @@ export default function WebInput({ file, attach }) {
         <Globe size={15} />
         {loading ? "Checking..." : "Discover or download"}
       </button>
+      {tables.length > 0 && (
+        <label>
+          Page tables
+          <select
+            value=""
+            onChange={(e) => {
+              const index = Number(e.target.value);
+              const rows = Array.from(tables[index].rows, (r) =>
+                Array.from(r.cells, (c) => c.textContent.trim()),
+              );
+              const headers = rows.shift();
+              if (
+                headers.includes("") ||
+                new Set(headers).size !== headers.length ||
+                rows.some((r) => r.length !== headers.length)
+              ) {
+                setMessage(
+                  "Choose a table with unique column names and matching rows.",
+                );
+                return;
+              }
+              const records = rows.map((r) =>
+                Object.fromEntries(headers.map((h, i) => [h, r[i]])),
+              );
+              const file = new File(
+                [JSON.stringify(records)],
+                "table-" + (index + 1) + ".json",
+                { type: "application/json" },
+              );
+              if (records.length > 1000 || file.size > 4500000) {
+                setMessage("This table exceeds the 1,000 row or 4.5 MB limit.");
+                return;
+              }
+              setMessage("");
+              attach(file);
+            }}
+          >
+            <option value="" disabled>
+              Choose a table
+            </option>
+            {tables.map((t, i) => (
+              <option key={i} value={i}>
+                {t.caption?.textContent || "Table " + (i + 1)} /{" "}
+                {t.rows.length - 1} rows
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {links.length > 0 && (
         <label>
           Available downloads

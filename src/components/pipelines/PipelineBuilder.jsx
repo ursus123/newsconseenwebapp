@@ -1,3 +1,5 @@
+import { hints, SourcePicker, FileFields } from "./SourceFields";
+import "./Extract.css";
 import WebInput from "./WebInput";
 import ApiPanel from "./ApiPanel";
 import ConnectorPanel, { ProviderMark } from "./ConnectorPanel";
@@ -456,7 +458,7 @@ const groups = {
 function SymbolIcon({ kind }) {
   const Icon = types[kind][1];
   return (
-    <span className={"flow-symbol flow-" + stage(kind)}>
+    <span data-kind={kind} className={"flow-symbol flow-" + stage(kind)}>
       <Icon size={17} />
     </span>
   );
@@ -915,11 +917,15 @@ function Board({
                 .filter(
                   ([k, [label]]) =>
                     stage(k) === group &&
-                    label.toLowerCase().includes(search.toLowerCase()),
+                    (label + " " + (hints[k] || ""))
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
                 )
                 .map(([kind, [name]]) => (
                   <button
                     key={kind}
+                    data-source={hints[kind] ? kind : undefined}
+                    aria-label={name}
                     draggable={!busy}
                     disabled={busy}
                     onDragStart={(e) =>
@@ -928,7 +934,9 @@ function Board({
                     onClick={() => add(kind)}
                   >
                     <SymbolIcon kind={kind} />
-                    {name}
+                    <span className="step-title" data-hint={hints[kind]}>
+                      {name}
+                    </span>
                     {draftKinds.includes(kind) && <sup>Draft</sup>}
                     <Plus size={13} />
                   </button>
@@ -1245,10 +1253,17 @@ function Board({
           />
         )}
         {data && !["api", "connector", "database"].includes(data.kind) && (
-          <aside className="flow-settings">
+          <aside
+            key={selected}
+            className="flow-settings"
+            data-extract={hints[data.kind] ? "yes" : undefined}
+          >
             <div>
               <SymbolIcon kind={data.kind} />
-              <h3>{types[data.kind][0]}</h3>
+              <h3>
+                {types[data.kind][0]}
+                {hints[data.kind] && <small>{hints[data.kind]}</small>}
+              </h3>
               <button
                 aria-label="Close settings"
                 onClick={() => {
@@ -1268,7 +1283,11 @@ function Board({
                 </p>
               ) : (
                 <button
-                  className="flow-run"
+                  className="flow-run source-preview"
+                  disabled={
+                    hints[data.kind] &&
+                    (data.source === "file" ? !file : !data.source)
+                  }
                   onClick={() => previewStep(selected)}
                 >
                   Preview this step
@@ -1345,61 +1364,26 @@ function Board({
                   );
                 })}
               {["table", "snapshot", "warehouseInput"].includes(data.kind) && (
-                <label>
-                  Source
-                  <select
-                    value={data.source}
-                    onChange={(e) =>
-                      patch({
-                        source: e.target.value,
-                        caption: e.target.selectedOptions[0].text,
-                      })
-                    }
-                  >
-                    <option value="">Choose source</option>
-                    {data.kind !== "table"
-                      ? datasets
-                          .filter(
-                            (a) =>
-                              data.kind === "snapshot" ||
-                              a.kind === "warehouse",
-                          )
-                          .map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name} ·{" "}
-                              {new Date(a.created_at).toLocaleString()}
-                            </option>
-                          ))
-                      : options}
-                  </select>
-                </label>
+                <SourcePicker {...{ data, sources, datasets, patch }} />
               )}
               {data.kind === "web" && (
                 <WebInput
                   key={selected}
                   file={file}
-                  attach={(f) => onFile(f, selected)}
+                  attach={(f) => {
+                    onFile(f, selected);
+                    patch({ sheet: "", caption: f.name });
+                  }}
                 />
               )}
               {["file", "web"].includes(data.kind) && (
-                <label>
-                  Excel worksheet (blank for first)
-                  <input
-                    value={data.sheet || ""}
-                    onChange={(e) => patch({ sheet: e.target.value })}
-                  />
-                </label>
-              )}
-              {data.kind === "file" && (
-                <label>
-                  CSV, Excel or JSON · up to 4.5 MB
-                  <input
-                    type="file"
-                    accept=".csv,.xlsx,.xls,.json"
-                    onChange={(e) => onFile(e.target.files[0], selected)}
-                  />
-                  {file?.name}
-                </label>
+                <FileFields
+                  {...{ data, file, patch }}
+                  attach={(f) => {
+                    onFile(f, selected);
+                    patch({ sheet: "", caption: f?.name || "" });
+                  }}
+                />
               )}
               {data.kind === "Visual" && (
                 <>
@@ -1457,6 +1441,30 @@ function Board({
                       "Additional table: " +
                         (data.join === "persons" ? "people" : data.join)}
                   </p>
+                  {data.kind === "pythonInput" && !data.notebookId && (
+                    <label>
+                      Insert code at end
+                      <select
+                        value=""
+                        onChange={(e) =>
+                          patch({ script: data.script + "\n" + e.target.value })
+                        }
+                      >
+                        <option disabled value="">
+                          Choose a pandas example
+                        </option>
+                        <option value="output = df.head(100).copy()">
+                          First 100 source rows
+                        </option>
+                        <option value="output = df.drop_duplicates()">
+                          Remove duplicates
+                        </option>
+                        <option value="output = pd.DataFrame(dict(column=df.columns, missing=df.isna().sum().values))">
+                          Count missing values
+                        </option>
+                      </select>
+                    </label>
+                  )}
                   <textarea
                     spellCheck={false}
                     aria-label={data.kind + " script"}

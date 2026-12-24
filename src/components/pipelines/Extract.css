@@ -1,0 +1,195 @@
+.flow-editor .flow-symbol[data-kind="api"] {
+  background: #e8efff;
+  color: #315cc7;
+}
+.flow-editor .flow-symbol[data-kind="web"] {
+  background: #dcf5f6;
+  color: #03767f;
+}
+.flow-editor .flow-symbol[data-kind="connector"] {
+  background: #f0eaff;
+  color: #7545bd;
+}
+.flow-editor .flow-symbol[data-kind="file"] {
+  background: #fff0d9;
+  color: #aa5b05;
+}
+.flow-editor .flow-symbol[data-kind="database"] {
+  background: #e1edff;
+  color: #285792;
+}
+.flow-editor .flow-symbol[data-kind="table"] {
+  background: #dbf6ed;
+  color: #05735c;
+}
+.flow-editor .flow-symbol[data-kind="warehouseInput"] {
+  background: #e7eafd;
+  color: #504ab4;
+}
+.flow-editor .flow-symbol[data-kind="pythonInput"] {
+  background: #fff5c9;
+  color: #886000;
+}
+.flow-editor .flow-symbol[data-kind="snapshot"] {
+  background: #fbe7ef;
+  color: #a3386d;
+}
+@container (min-width:591px) {
+  .flow-editor .flow-library {
+    width: clamp(234px, 22cqw, 270px);
+    flex: none;
+    background: #f7fafc;
+    padding: 14px 11px;
+    scrollbar-width: thin;
+  }
+  .flow-library button[data-source] {
+    background: white;
+    border: 1px solid #dee7ee;
+    gap: 9px;
+    border-radius: 10px;
+    margin: 0 0 5px;
+    padding: 7px;
+    line-height: 1.3;
+    font-weight: 650;
+    color: #183753;
+  }
+  .flow-library button[data-source]:hover,
+  .flow-library button[data-source]:focus-visible {
+    background: #f3fffc;
+    border-color: #46ae9c;
+    box-shadow: 0 2px 6px #025c5012;
+  }
+  .step-title[data-hint]:after {
+    display: block;
+    content: attr(data-hint);
+    font-size: 10.5px;
+    color: #62778b;
+    font-weight: 400;
+    margin-top: 2px;
+  }
+  .flow-library button[data-source] > svg {
+    color: #087769;
+    flex: none;
+  }
+  .flow-library .flow-search {
+    background: white;
+    width: 100%;
+    border: 1px solid #cedce7;
+    padding: 8px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+}
+.flow-editor .flow-settings[data-extract] {
+  width: min(380px, 92%);
+  flex: none;
+}
+.flow-settings[data-extract] > div {
+  border-bottom: 1px solid #dce6ed;
+  padding-bottom: 14px;
+}
+.flow-settings[data-extract] fieldset {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+}
+.flow-settings[data-extract] .source-preview {
+  order: 5;
+  margin-top: 12px;
+  padding: 11px;
+}
+.flow-settings[data-extract] .flow-remove {
+  order: 6;
+}
+.flow-settings[data-extract] small,
+.source-picker small {
+  display: block;
+  color: #62778b;
+  font-weight: 400;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.flow-settings label.extract-drop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 26px 8px;
+  color: #067565;
+  background: #f1fbf8;
+  cursor: pointer;
+  border: 1px dashed #54ad9c;
+  border-radius: 12px;
+}
+.extract-drop input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+}
+.extract-drop:focus-within {
+  outline: 2px solid #067565;
+}
+.source-picker > div {
+  max-height: 315px;
+  overflow: auto;
+}
+.source-picker button,
+.extract-current {
+  display: flex;
+  width: 100%;
+  gap: 9px;
+  align-items: center;
+  border: 1px solid #dce6ef;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  padding: 10px;
+  font-size: 13px;
+}
+.source-picker span,
+.extract-current span {
+  flex: 1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.source-picker button[aria-pressed="true"],
+.extract-tabs button[aria-pressed="true"] {
+  color: #08675c;
+  background: #e7f8f3;
+  border-color: #50b5a1;
+}
+.extract-category {
+  width: 100%;
+  font-size: 13px;
+  border: 1px solid #dce6ef;
+  border-radius: 8px;
+  padding: 9px;
+  margin: 6px 0 12px;
+}
+.extract-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 14px;
+}
+.flow-editor .cp-list details {
+  border: 1px solid #dae5ed;
+  border-radius: 10px;
+  background: white;
+  padding: 5px 9px;
+  margin: 7px 0;
+}
+.flow-editor .cp-panel > header,
+.flow-settings[data-extract] > div {
+  background: linear-gradient(115deg, #f0faf7, white);
+  border-radius: 10px;
+  padding: 12px;
+}
+@container (max-width:980px) {
+  .flow-editor .flow-settings[data-extract] {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 10;
+    box-shadow: -6px 0 20px #122f4515;
+  }
+}
