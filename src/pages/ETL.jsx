@@ -149,7 +149,9 @@ function Workspace({ company, reports }) {
     if (preview || message) pane.current?.scrollIntoView({ block: "nearest" });
   }, [preview, message]);
   const [outputName, setOutputName] = useState("");
+  const [session, setSession] = useState(0);
   function resetInputs() {
+    setSession(s => s + 1);
     setFiles({});
     setSamples({});
 
@@ -463,6 +465,18 @@ function Workspace({ company, reports }) {
       )}
       {tab === "Builder" ? (
         <PipelineBuilder
+          key={session}
+          onCloneInputs={(ids) => {
+            const copy = (old) => {
+              const next = { ...old };
+              ids.forEach((to, from) => {
+                if (old[from]) next[to] = old[from];
+              });
+              return next;
+            };
+            setFiles(copy);
+            setSamples(copy);
+          }}
           graph={config}
           change={(patch, layout) =>
             layout ? setConfig((old) => ({ ...old, ...patch })) : update(patch)

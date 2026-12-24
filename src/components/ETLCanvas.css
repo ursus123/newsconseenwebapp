@@ -345,3 +345,79 @@
   padding: 9px;
   color: #754412;
 }
+.flow-board:focus {
+  outline: none;
+}
+.flow-editor .step-tools,
+.step-tools section,
+.flow-editor button.step-unlink {
+  display: flex;
+  align-items: center;
+  background: white;
+  padding: 4px;
+  border: 1px solid #ccdde4;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #18344b20;
+}
+.step-tools b {
+  font-size: 12px;
+  padding: 0 6px;
+}
+.step-tools form {
+  display: flex;
+}
+.step-tools input {
+  width: 150px;
+  padding: 5px;
+  font-size: 13px;
+}
+.flow-editor .step-tools button {
+  padding: 8px;
+}
+.flow-editor .step-tools button:hover {
+  background: #def5ee;
+  color: #07665b;
+}
+.flow-editor button.step-danger,
+.flow-editor button.step-unlink {
+  color: #bd342e;
+}
+.line-tools {
+  display: flex;
+  gap: 6px;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  padding: 10px;
+}
+.step-tools section {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 150px;
+}
+.flow-editor .step-tools section button {
+  justify-content: flex-start;
+}
+.flow-board .react-flow__edge.selected .react-flow__edge-path {
+  stroke: #007867 !important;
+  stroke-width: 4 !important;
+}
+.flow-card strong {
+  display: block;
+  max-width: 134px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line-tools select {
+  background: white;
+  border: 1px solid #ccdde4;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 13px;
+  color: #096c60;
+}

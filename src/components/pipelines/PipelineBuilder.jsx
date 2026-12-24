@@ -6,6 +6,7 @@ import {
   ReactFlowProvider,
   Background,
   Controls,
+  NodeToolbar,
   Handle,
   Position,
   MarkerType,
@@ -43,6 +44,15 @@ import {
   Play,
   Save,
   Workflow,
+  Undo2,
+  Redo2,
+  Pencil,
+  CopyPlus,
+  MoreHorizontal,
+  Unlink,
+  TextCursorInput,
+  Copy,
+  ClipboardPaste,
 } from "lucide-react";
 import {
   draftKinds,
@@ -477,7 +487,7 @@ function Block({ data, selected }) {
           <SymbolIcon kind={kind} />
         )}
         <div>
-          <strong>{data.providerName || types[kind][0]}</strong>
+          <strong>{data.alias || data.providerName || types[kind][0]}</strong>
           <span title={detail}>
             {data.sourceLabel
               ? [
@@ -511,7 +521,8 @@ export default function PipelineBuilder(props) {
 }
 function Board({
   graph,
-  change,
+  change: commit,
+  onCloneInputs,
   busy,
   run,
   save,
@@ -537,12 +548,206 @@ function Board({
     .filter((e) => e.target === selected)
     .map((e) => nodes.find((n) => n.id === e.source))
     .filter(Boolean);
-  const patch = (values) =>
+
+  const board = React.useRef(null);
+  const undo = React.useRef([]),
+    redo = React.useRef([]);
+  const clipboard = React.useRef(null),
+    reconnecting = React.useRef(null);
+  const typing = React.useRef(null);
+  const [menu, setMenu] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const picked = nodes.filter((n) => n.selected);
+  const active = picked[0];
+  const lines = edges.filter((e) => e.selected);
+  function dismiss() {
+    setMenu(false);
+    setRenaming(false);
+    select(null);
+    board.current?.focus({ preventScroll: true });
+  }
+  function change(values, layout = false, field = null) {
+    if (busy) return;
+    if (!layout) {
+      const now = Date.now();
+      if (
+        !field ||
+        typing.current?.field !== field ||
+        (field !== "drag" && now - typing.current.time > 650)
+      ) {
+        undo.current.push(graph);
+        if (undo.current.length > 80) undo.current.shift();
+      }
+      typing.current = { field, time: now };
+      redo.current = [];
+    }
+    commit(values, layout);
+  }
+  function travel(from, to) {
+    if (busy || !from.current.length) return;
+    to.current.push(graph);
+    typing.current = null;
+    dismiss();
+    const state = from.current.pop();
+    commit({
+      ...state,
+      nodes: state.nodes.map((n) => ({ ...n, dragging: false })),
+    });
+  }
+  function pick(all = false, id = null) {
+    change(
+      {
+        nodes: nodes.map((n) => ({ ...n, selected: all || n.id === id })),
+        edges: edges.map((e) => ({ ...e, selected: false })),
+      },
+      true,
+    );
+  }
+  function erase(disconnect = false) {
+    const ids = new Set(picked.map((n) => n.id));
+    if (!ids.size && !lines.length) return;
+    dismiss();
     change({
-      nodes: nodes.map((n) =>
-        n === node ? { ...n, data: { ...data, ...values } } : n,
+      nodes: disconnect ? nodes : nodes.filter((n) => !ids.has(n.id)),
+      edges: edges.filter(
+        (e) => !e.selected && !ids.has(e.source) && !ids.has(e.target),
       ),
     });
+  }
+  function insertTransform(kind) {
+    const edge = lines[0];
+    const from = nodes.find((n) => n.id === edge.source).position;
+    const to = nodes.find((n) => n.id === edge.target).position;
+    const horizontal = to.x - from.x >= 215;
+    const gap = horizontal ? Math.max(0, 536 - (to.x - from.x)) : 0;
+    const next = step(kind, {
+      x: horizontal ? from.x + 268 : (from.x + to.x) / 2,
+      y: (from.y + to.y) / 2,
+    });
+    const shifted = nodes.map((n) =>
+      gap && n.position.x >= to.x
+        ? { ...n, position: { ...n.position, x: n.position.x + gap } }
+        : n,
+    );
+    while (
+      shifted.some(
+        (n) =>
+          Math.abs(n.position.x - next.position.x) < 220 &&
+          Math.abs(n.position.y - next.position.y) < 110,
+      )
+    )
+      next.position.y += 125;
+    change({
+      nodes: [...shifted, { ...next, selected: true }],
+      edges: edges.flatMap((e) =>
+        e.id !== edge.id
+          ? [e]
+          : [
+              { id: crypto.randomUUID(), source: e.source, target: next.id },
+              { ...e, source: next.id, selected: false },
+            ],
+      ),
+    });
+    select(next.id);
+    fit();
+  }
+  function capture() {
+    if (!picked.length) return null;
+    const ids = new Set(picked.map((n) => n.id));
+    return {
+      nodes: picked,
+      edges: edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+    };
+  }
+  function paste(group) {
+    if (!group || busy) return;
+    const ids = new Map(group.nodes.map((n) => [n.id, crypto.randomUUID()]));
+    let dy = 120;
+    while (
+      group.nodes.some((n) =>
+        nodes.some(
+          (m) =>
+            Math.abs(m.position.x - n.position.x) < 215 &&
+            Math.abs(m.position.y - n.position.y - dy) < 100,
+        ),
+      )
+    )
+      dy += 120;
+    const copies = group.nodes.map((n) => ({
+      ...n,
+      id: ids.get(n.id),
+      selected: true,
+      position: { ...n.position, y: n.position.y + dy },
+      data: structuredClone(n.data),
+    }));
+    const links = group.edges.map((e) => ({
+      ...e,
+      id: crypto.randomUUID(),
+      source: ids.get(e.source),
+      target: ids.get(e.target),
+      selected: false,
+    }));
+    onCloneInputs(ids);
+    dismiss();
+    change({
+      nodes: [...nodes.map((n) => ({ ...n, selected: false })), ...copies],
+      edges: [...edges.map((e) => ({ ...e, selected: false })), ...links],
+    });
+    fit();
+  }
+  function keys(e) {
+    if (
+      busy ||
+      e.target.closest("input,textarea,select,[contenteditable],aside") ||
+      e.altKey
+    )
+      return;
+    const mod = e.ctrlKey || e.metaKey;
+    const actions = mod
+      ? {
+          z: () => (e.shiftKey ? travel(redo, undo) : travel(undo, redo)),
+          y: () => travel(redo, undo),
+          a: () => {
+            dismiss();
+            pick(true);
+          },
+          d: () => paste(capture()),
+          c: () => {
+            if (active) clipboard.current = capture();
+          },
+          v: () => paste(clipboard.current),
+        }
+      : {
+          delete: () => erase(),
+          backspace: () => erase(),
+          escape: () => {
+            dismiss();
+            pick();
+          },
+          f2: () => {
+            if (picked.length === 1) {
+              setMenu(false);
+              setRenaming(true);
+            }
+          },
+        };
+    const key = e.key.toLowerCase();
+    if (Object.hasOwn(actions, key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      actions[key]();
+    }
+  }
+  const patch = (values) =>
+    change(
+      {
+        nodes: nodes.map((n) =>
+          n === node ? { ...n, data: { ...data, ...values } } : n,
+        ),
+      },
+      false,
+      selected + ":" + Object.keys(values).join(","),
+    );
   const fit = () =>
     setTimeout(
       () => flow.fitView({ padding: 0.18, maxZoom: 1, duration: 230 }),
@@ -623,7 +828,11 @@ function Board({
       )
         next.position.y += 144;
     }
-    change({ nodes: nextNodes, edges: links });
+    dismiss();
+    change({
+      nodes: nextNodes.map((n) => ({ ...n, selected: n.id === next.id })),
+      edges: links.map((e) => ({ ...e, selected: false })),
+    });
     select(next.id);
     fit();
   }
@@ -642,7 +851,7 @@ function Board({
     </option>
   ));
   return (
-    <div className="flow-editor">
+    <div className="flow-editor" onKeyDownCapture={keys}>
       <div className="flow-bar">
         <Workflow size={18} />
         <strong>Pipeline Builder</strong>
@@ -650,8 +859,24 @@ function Board({
           disabled={busy}
           aria-label="Pipeline name"
           value={graph.name}
-          onChange={(e) => change({ name: e.target.value })}
+          onChange={(e) => change({ name: e.target.value }, false, "name")}
         />
+        <button
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+          disabled={busy || !undo.current.length}
+          onClick={() => travel(undo, redo)}
+        >
+          <Undo2 size={16} />
+        </button>
+        <button
+          title="Redo (Ctrl+Y)"
+          aria-label="Redo"
+          disabled={busy || !redo.current.length}
+          onClick={() => travel(redo, undo)}
+        >
+          <Redo2 size={16} />
+        </button>
         <button disabled={busy} onClick={save}>
           <Save size={15} />
           Save version
@@ -702,6 +927,8 @@ function Board({
         </aside>
         <div
           className="flow-board"
+          ref={board}
+          tabIndex={-1}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
@@ -720,41 +947,227 @@ function Board({
             fitViewOptions={{ maxZoom: 1, padding: 0.17 }}
             minZoom={0.15}
             maxZoom={2}
+
             onNodesChange={(changes) => {
-              if (!busy)
-                change(
-                  { nodes: applyNodeChanges(changes, nodes) },
-                  changes.every((c) => c.type !== "remove"),
-                );
+              const move = changes.some(
+                (c) => c.type === "position" && c.dragging !== false,
+              );
+              change(
+                { nodes: applyNodeChanges(changes, nodes) },
+                !move,
+                move ? "drag" : null,
+              );
             }}
-            onEdgesChange={(changes) => {
-              if (!busy)
-                change(
-                  { edges: applyEdgeChanges(changes, edges) },
-                  changes.every((c) => c.type !== "remove"),
-                );
+            onNodeDragStop={() => {
+              typing.current = null;
             }}
+            onEdgesChange={(changes) =>
+              change({ edges: applyEdgeChanges(changes, edges) }, true)
+            }
             onConnect={(link) => {
-              if (!busy)
+              if (canLink(graph, link))
                 change({
                   edges: [...edges, { ...link, id: crypto.randomUUID() }],
                 });
             }}
-            isValidConnection={(link) => canLink(graph, link)}
+            onReconnectStart={(_, edge) => {
+              reconnecting.current = edge.id;
+            }}
+            onReconnectEnd={() => {
+              reconnecting.current = null;
+            }}
+            onReconnect={(edge, link) => {
+              if (
+                canLink(
+                  { nodes, edges: edges.filter((e) => e.id !== edge.id) },
+                  link,
+                )
+              )
+                change({
+                  edges: edges.map((e) =>
+                    e.id === edge.id ? { ...e, ...link } : e,
+                  ),
+                });
+            }}
+            edgesReconnectable={!busy}
+            isValidConnection={(link) =>
+              canLink(
+                {
+                  nodes,
+                  edges: edges.filter((e) => e.id !== reconnecting.current),
+                },
+                link,
+              )
+            }
             nodesDraggable={!busy}
             nodesConnectable={!busy}
-            onNodeClick={(_, n) => {
-              select(n.id);
+            onNodeClick={() => dismiss()}
+            onNodeDoubleClick={(_, n) => select(n.id)}
+            onNodeContextMenu={(event, n) => {
+              event.preventDefault();
+              dismiss();
+              if (!n.selected) pick(false, n.id);
+              setMenu(true);
             }}
-            onPaneClick={() => {
-              select(null);
-            }}
-            onEdgeDoubleClick={(_, edge) => {
-              if (!busy)
-                change({ edges: edges.filter((e) => e.id !== edge.id) });
-            }}
-            deleteKeyCode={["Backspace", "Delete"]}
+            onPaneClick={dismiss}
+            onEdgeClick={dismiss}
+            onEdgeDoubleClick={(_, edge) =>
+              change({ edges: edges.filter((e) => e.id !== edge.id) })
+            }
+            multiSelectionKeyCode={["Control", "Meta", "Shift"]}
+            deleteKeyCode={null}
           >
+            {active && !busy && (
+              <NodeToolbar
+                nodeId={picked.map((n) => n.id)}
+                isVisible
+                offset={10}
+              >
+                <div
+                  className="step-tools nodrag nopan"
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
+                  {renaming ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const alias = new FormData(e.currentTarget)
+                          .get("alias")
+                          .trim();
+                        change({
+                          nodes: nodes.map((n) =>
+                            n === active
+                              ? { ...n, data: { ...n.data, alias } }
+                              : n,
+                          ),
+                        });
+                        dismiss();
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        aria-label="Step name"
+                        name="alias"
+                        maxLength={60}
+                        defaultValue={
+                          active.data.alias ||
+                          active.data.providerName ||
+                          types[active.data.kind][0]
+                        }
+                        onFocus={(e) => e.target.select()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") dismiss();
+                        }}
+                      />
+                      <button>Apply</button>
+                    </form>
+                  ) : (
+                    <>
+                      {picked.length === 1 ? (
+                        <>
+                          <button
+                            title="Edit step"
+                            onClick={() => {
+                              setMenu(false);
+                              select(active.id);
+                            }}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            title="Preview step"
+                            disabled={draftKinds.includes(active.data.kind)}
+                            onClick={() => previewStep(active.id)}
+                          >
+                            <Play size={15} />
+                          </button>
+                        </>
+                      ) : (
+                        <b>{picked.length} steps</b>
+                      )}
+                      <button
+                        title="Duplicate selection"
+                        onClick={() => paste(capture())}
+                      >
+                        <CopyPlus size={15} />
+                      </button>
+                      <button
+                        title="More actions"
+                        onClick={() => setMenu(!menu)}
+                      >
+                        <MoreHorizontal size={16} />
+                      </button>
+                      <button
+                        title="Delete selection"
+                        className="step-danger"
+                        onClick={() => erase()}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                      {menu && (
+                        <section>
+                          {picked.length === 1 && (
+                            <button onClick={() => setRenaming(true)}>
+                              <TextCursorInput size={14} />
+                              Rename
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              clipboard.current = capture();
+                              dismiss();
+                            }}
+                          >
+                            <Copy size={14} />
+                            Copy
+                          </button>
+                          <button
+                            disabled={!clipboard.current}
+                            onClick={() => paste(clipboard.current)}
+                          >
+                            <ClipboardPaste size={14} />
+                            Paste
+                          </button>
+                          <button onClick={() => erase(true)}>
+                            <Unlink size={14} />
+                            Disconnect
+                          </button>
+                        </section>
+                      )}
+                    </>
+                  )}
+                </div>
+              </NodeToolbar>
+            )}
+            {!active && lines.length > 0 && !busy && (
+              <div className="line-tools nodrag nopan">
+                {lines.length === 1 && (
+                  <select
+                    value=""
+                    aria-label="Insert transform"
+                    onChange={(e) => insertTransform(e.target.value)}
+                  >
+                    <option disabled value="">
+                      Insert transform...
+                    </option>
+                    {Object.keys(types)
+                      .filter(
+                        (k) =>
+                          stage(k) === "transform" && !draftKinds.includes(k),
+                      )
+                      .map((k) => (
+                        <option key={k} value={k}>
+                          {types[k][0]}
+                        </option>
+                      ))}
+                  </select>
+                )}
+                <button className="step-unlink" onClick={() => erase()}>
+                  <Unlink size={14} />
+                  Remove connection
+                </button>
+              </div>
+            )}
             <Background gap={20} size={1.4} color="#bacbd5" />
             <Controls showInteractive={false} />
           </ReactFlow>
@@ -785,7 +1198,8 @@ function Board({
           )}
           {nodes.length > 0 && (
             <div className="flow-hint">
-              Drag between dots to connect · Double-click a line to disconnect
+              Click for actions &middot; Double-click to edit &middot; Shift-click to select
+              multiple
             </div>
           )}
         </div>
