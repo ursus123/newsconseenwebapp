@@ -1,4 +1,4 @@
-import { project } from "./apiMapping";
+import { requestSeries, mapSeries } from "./apiChain";
 import {
   OPEN_DATA_TABLES,
   fetchOpenDataTable,
@@ -81,7 +81,7 @@ export const apiSources = [
   ...group("United States", US_TABLES),
 ];
 
-export async function readApi(data, capture) {
+export async function readApi(data, capture, input) {
   if (data.notebookId)
     return fetchConnection(
       data,
@@ -89,17 +89,28 @@ export async function readApi(data, capture) {
       (message) => window.confirm(message),
       undefined,
       capture,
+      input,
     );
-  const started = performance.now();
-  const rows = await readBuiltin(data);
-  capture?.({
-    data: rows,
-    diagnostics: {
-      mode: "Built-in adapter",
-      elapsed: Math.round(performance.now() - started),
+  const result = await requestSeries(
+    { params: data.params },
+    input,
+    data.inputMode,
+    (msg) => window.confirm(msg),
+    async (request) => {
+      const started = performance.now();
+      const rows = await readBuiltin({ ...data, params: request.params });
+      return {
+        data: rows,
+        diagnostics: {
+          mode: "Built-in adapter",
+          elapsed: Math.round(performance.now() - started),
+        },
+      };
     },
-  });
-  return project(rows, data.apiMapping);
+    apiSources.find((a) => a.table === data.apiTable)?.label || "built-in API",
+  );
+  capture?.(result);
+  return mapSeries(result, data.apiMapping);
 }
 async function readBuiltin(data) {
   const def = apiSources.find((a) => a.table === data.apiTable);

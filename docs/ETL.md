@@ -72,3 +72,15 @@ The Table tab has a Mapped preview and a Raw response view. The raw grid summari
 Simplify names uses the last field in each selected path, converts it to snake_case and adds numeric suffixes to resolve duplicates. Source paths stay unchanged. Use in pipeline immediately shows the mapped result using the current response and invalidates previously computed downstream outputs. Run the pipeline again to recompute downstream steps. Save version to keep the mapping.
 
 Public GET connections can run in the browser or on the Newsconseen server. Switch Execution in the request pane, review the public values, test and choose Use in pipeline. A changed connection is saved separately on this device. Legacy connections with private settings offer a blank public copy. POST remains server-only. Changing the endpoint or method resets the proposed mapping. Switching execution mode retains it.
+
+## Phase 4 / Chained API requests
+
+Double-click a configured API step and choose Chain API to add a connected API node. Alternatively drag from any source or transformation output to the left handle on an API. Each API accepts one incoming edge. Insert a filter or notebook upstream when you need to select or reshape the inputs.
+
+- Open Add custom API or Configure & explore on the downstream step. Enter a fixed public HTTPS endpoint. Choose Load input to run the upstream branch, then choose a scalar field from its first row. The field picker supports mapped column names and nested object paths. Turn arrays into rows upstream first.
+- Choose URL path to append a single encoded segment, Query parameter to create an editable name and value pair, or JSON property for a POST object. You can move the inserted token within the URL path or value. For example, an input called file_id can appear in https://example.org/files/{{file_id}}/details. The request host and headers stay fixed. An exact JSON value token preserves its number or boolean type. On built-in APIs choose a supported parameter from the step panel.
+- First row only sends one request. Each row sends sequential GET requests for up to 20 rows per step. The input is checked before sending. If any row is invalid, narrow or correct it upstream. POST is limited to a single confirmed request. Review the destination and fields before confirming. Use only public values.
+- Test connection runs the selected requests. Use the request selector to inspect each response, input values and diagnostics. Select a consistent path and fields. Use in pipeline applies the mapping to every response and combines rows in input order. The combined limit is 1,000 rows and 4.5 MB. A failed request stops the step. A fresh pipeline run evaluates upstream steps again.
+- Save version keeps the graph, input mode and output mappings. Custom endpoint templates are saved in the local Query Builder connection referenced by the step. Reconnect on other devices. Downloading binary or tabular files through a chained API is separate from this JSON workflow.
+
+Run node --test src/services/apiChain.test.js to check field resolution, request confirmation, limits and pipeline execution.

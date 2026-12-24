@@ -55,9 +55,9 @@ export async function executePipeline(
     outputs = new Map(),
     results = [];
   const cache = new Map();
-  async function table(key, id) {
+  async function table(key, id, input) {
     const token = ["file", "sample", "api"].includes(key) ? id : key;
-    if (!cache.has(token)) cache.set(token, await read(key, id));
+    if (!cache.has(token)) cache.set(token, await read(key, id, input));
     return cache.get(token);
   }
   for (const { id, incoming, data } of order) {
@@ -85,7 +85,10 @@ export async function executePipeline(
                 )
               : required(data.script, "a Python script"),
           );
-        } else rows = validateRows(await table(source, id));
+        } else
+          rows = validateRows(
+            await table(source, id, kind === "api" ? rows : undefined),
+          );
         if (data.filter)
           rows = await sql("SELECT * FROM source WHERE " + data.filter);
         if (data.limit) {

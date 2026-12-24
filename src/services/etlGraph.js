@@ -133,7 +133,7 @@ export function canLink({ nodes, edges }, { source, target }) {
     !a ||
     !b ||
     stage(a.data.kind) === "destination" ||
-    stage(b.data.kind) === "source"
+    (stage(b.data.kind) === "source" && b.data.kind !== "api")
   )
     return false;
   const inputs = edges.filter((e) => e.target === target);
@@ -171,7 +171,13 @@ export function plan(graph, stop) {
         kind + " is a design-only step. Remove it or preview an earlier step.",
       );
     const incoming = edges.filter((e) => e.target === id).map((e) => e.source);
-    if (stage(kind) === "source") {
+    if (kind === "api" && incoming.length) {
+      if (source !== "api" || incoming.length !== 1)
+        throw Error("Configure the API and connect only one input.");
+      visit(incoming[0]);
+      if (stage(byId.get(incoming[0]).data.kind) === "destination")
+        throw Error("Outputs cannot feed API steps.");
+    } else if (stage(kind) === "source") {
       if (!source || incoming.length)
         throw Error("Choose a source for each input.");
     } else {

@@ -15,6 +15,8 @@ import {
   Save,
 } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
+import ChainInput from "./ChainInput";
+import { requestSeries, mapSeries } from "@/services/apiChain";
 import DataPreview from "./DataPreview";
 import { validateRows } from "@/services/etl";
 import {
@@ -72,6 +74,7 @@ function initial(data) {
   const params = Object.entries(config.params || {});
   if (
     url &&
+    !config.url.includes("{{") &&
     new Set(url.searchParams.keys()).size ===
       Array.from(url.searchParams).length
   ) {
@@ -88,7 +91,7 @@ function initial(data) {
         (config.publicRequest || !Object.keys(config.headers || {}).length))
         ? "server"
         : "browser",
-    url: url?.href || "",
+    url: config.url?.includes("{{") ? config.url : url?.href || "",
     params,
     headers: Object.entries(config.headers || {}),
     body: JSON.stringify(config.body ?? {}, null, 2),
@@ -205,6 +208,7 @@ export default function ApiStudio({
   data = {},
   company,
   existing,
+  upstream,
   draft,
   close,
   apply,
@@ -214,6 +218,11 @@ export default function ApiStudio({
   const [tab, view] = useState(existing ? "Table" : "JSON explorer");
   const [requestTab, section] = useState("Parameters");
   const [form, setForm] = useState(() => draft?.form || initial(data));
+  const [sample, setSample] = useState(upstream?.rows);
+  const [mode, setMode] = useState(
+    draft?.inputMode || data.inputMode || "first",
+  );
+  const [index, setIndex] = useState(0);
   const [original] = useState(() => JSON.stringify(form));
   const [draftId] = useState(() => draft?.id || crypto.randomUUID());
   const [result, setResult] = useState(existing);
@@ -233,8 +242,9 @@ export default function ApiStudio({
   const [hideFields, hide] = useState(false);
   const execution = form.execution || "server";
   const [raw, showRaw] = useState(false);
-  const payload = result?.data;
-  const info = result?.diagnostics;
+  const part = result?.responses?.[index] || result;
+  const payload = part?.data;
+  const info = part?.diagnostics;
   const schema = useMemo(
     () => (payload ? inspect(payload, path) : { fields: [], count: 0 }),
     [payload, path],
@@ -266,6 +276,7 @@ export default function ApiStudio({
       setPath([]);
       hide(false);
     }
+    if (changes.method === "POST") setMode("first");
     setForm({ ...form, ...changes });
     setResult(null);
     notify("");
@@ -277,7 +288,7 @@ export default function ApiStudio({
     const url = new URL(form.url.trim());
     if (
       privateSettings({
-        url: url.href,
+        url: form.url.includes("{{") ? form.url.trim() : url.href,
         params: pairs(form.params, "Parameter"),
         headers: pairs(form.headers, "Header"),
         publicRequest: true,
@@ -298,7 +309,7 @@ export default function ApiStudio({
         "Use only public Accept, Accept-Language or X- headers. Never enter credentials.",
       );
     return {
-      url: url.href,
+      url: form.url.includes("{{") ? form.url.trim() : url.href,
       method: form.method,
       params: pairs(form.params, "Parameter"),
       headers,
@@ -306,6 +317,29 @@ export default function ApiStudio({
       publicRequest: true,
       ...(form.method === "POST" ? { body: JSON.parse(form.body) } : {}),
     };
+  }
+  function insert(token, target, key) {
+    if (target === "URL path") {
+      const [base, ...rest] = form.url.split("?");
+      if (!base.startsWith("https://") || !base.slice(8).split("/")[0])
+        throw Error("Enter the fixed HTTPS endpoint first.");
+      edit({ url: [base.replace(/\/$/, "") + "/" + token, ...rest].join("?") });
+    } else if (target === "Query parameter") {
+      section("Parameters");
+      const idx = form.params.findIndex(([name]) => name === key);
+      edit({
+        params:
+          idx < 0
+            ? [...form.params, [key, token]]
+            : form.params.map((p, i) => (i === idx ? [key, token] : p)),
+      });
+    } else {
+      const body = JSON.parse(form.body);
+      if (!body || Array.isArray(body) || typeof body !== "object")
+        throw Error("Use a JSON object for the property picker.");
+      section("Body");
+      edit({ body: JSON.stringify({ ...body, [key]: token }, null, 2) });
+    }
   }
   async function test() {
     loading(true);
@@ -315,25 +349,42 @@ export default function ApiStudio({
     const start = performance.now();
     try {
       let next;
-      if (editable)
-        next = await executeRequest(
-          config(),
-          execution === "server",
-          (msg) =>
-            form.method === "POST"
-              ? window.confirm(msg)
-              : execution === "server" && current && !current.server
-                ? window.confirm(
-                    "Send this public URL and its visible settings to the Newsconseen server? Check for secrets first.",
-                  )
-                : true,
-          undefined,
-          form.name,
+      const request = editable ? config() : null;
+      const input = upstream ? sample || (await upstream.load()) : undefined;
+      setSample(input);
+      setIndex(0);
+      if (editable) {
+        const confirm = (msg) => window.confirm(msg);
+        next = await requestSeries(
+          request,
+          input,
+          upstream ? mode : null,
+          confirm,
+          (resolved, approve) =>
+            executeRequest(
+              resolved,
+              execution === "server",
+              (msg) =>
+                input || form.method === "POST"
+                  ? approve(msg)
+                  : execution === "server" && current && !current.server
+                    ? window.confirm(
+                        "Send this public URL and its visible settings to the Newsconseen server? Check for secrets first.",
+                      )
+                    : true,
+              undefined,
+              form.name,
+            ),
+          new URL(request.url).origin + " via " + execution,
         );
-      else
-        await readApi({ ...data, apiMapping: null }, (r) => {
-          next = r;
-        });
+      } else
+        await readApi(
+          { ...data, apiMapping: null },
+          (r) => {
+            next = r;
+          },
+          input,
+        );
       setResult(next);
       if (!selection) setPath(defaultPath(next.data));
       search("");
@@ -358,7 +409,7 @@ export default function ApiStudio({
       const list = drafts(company).filter((d) => d.id !== draftId);
       localStorage.setItem(
         draftKey + company,
-        JSON.stringify([{ id: draftId, form }, ...list]),
+        JSON.stringify([{ id: draftId, form, inputMode: mode }, ...list]),
       );
       fail("");
       notify("Draft saved on this device.");
@@ -368,8 +419,8 @@ export default function ApiStudio({
   }
   function commit() {
     try {
-      const output = validateRows(project(payload, mapping));
-      let update = { apiMapping: mapping };
+      const output = validateRows(mapSeries(result, mapping));
+      let update = { apiMapping: mapping, inputMode: upstream ? mode : null };
       if (editable && (!current || JSON.stringify(form) !== original)) {
         const key = "api_" + crypto.randomUUID().replaceAll("-", "");
         const cell = {
@@ -503,6 +554,23 @@ export default function ApiStudio({
                     onChange={(e) => edit({ url: e.target.value })}
                   />
                 </label>
+                {upstream && (
+                  <ChainInput
+                    upstream={upstream}
+                    rows={sample}
+                    setRows={(rows) => {
+                      setSample(rows);
+                      setResult(null);
+                    }}
+                    mode={mode}
+                    onMode={(value) => {
+                      setMode(value);
+                      setResult(null);
+                    }}
+                    onInsert={insert}
+                    method={form.method}
+                  />
+                )}
                 <div className="as-actions">
                   <select
                     aria-label="HTTP method"
@@ -639,6 +707,26 @@ export default function ApiStudio({
             ))}
           </nav>
           {error && <div role="alert">{error}</div>}
+          {result?.responses && (
+            <div className="chain-trace">
+              <select
+                aria-label="Chained response"
+                value={index}
+                onChange={(e) => setIndex(Number(e.target.value))}
+              >
+                {result.responses.map((_, i) => (
+                  <option key={i} value={i}>
+                    Request {i + 1} of {result.responses.length}
+                  </option>
+                ))}
+              </select>
+              <code>
+                {Object.entries(part.values)
+                  .map(([k, v]) => k + " = " + String(v).slice(0, 150))
+                  .join(" / ")}
+              </code>
+            </div>
+          )}
           {payload && !(tab === "Table" && raw) && (
             <div className="as-path">
               <code title={displayPath(path)}>{displayPath(path)}</code>

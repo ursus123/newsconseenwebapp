@@ -1,5 +1,5 @@
 import DataPreview from "@/components/pipelines/DataPreview";
-import { project } from "@/services/apiMapping";
+import { mapSeries } from "@/services/apiChain";
 import ApiStudio from "@/components/pipelines/ApiStudio";
 import { parseExtractFile } from "@/services/extractFiles";
 import { readApi } from "@/services/apiSources";
@@ -235,12 +235,14 @@ function Workspace({ company, reports }) {
     setPreview(mapped);
   }
   const [exploring, explore] = useState(false);
-  async function read(key, id) {
+  async function read(key, id, input, cache = responses.current) {
     const sample = samples[id],
       file = files[id];
     if (key === "api")
-      return readApi(config.nodes.find((n) => n.id === id).data, (result) =>
-        responses.current.set(id, result),
+      return readApi(
+        config.nodes.find((n) => n.id === id).data,
+        (result) => cache.set(id, result),
+        input,
       );
     if (key === "sample") return validateRows(sample?.rows);
     if (key === "file") {
@@ -301,13 +303,22 @@ function Workspace({ company, reports }) {
           : ""),
     );
   }
-  async function run(stop) {
-    responses.current.clear();
-    showRaw(null);
-    setPreview(null);
-    setResults([]);
-    const output = await executePipeline(config, {
-      read,
+
+  function inputFor(id) {
+    const edge = config.edges.find((e) => e.target === id);
+    const parent = edge && config.nodes.find((n) => n.id === edge.source);
+    if (!parent) return null;
+    return {
+      id: parent.id,
+      name: parent.data.alias || parent.data.caption || parent.data.kind,
+      fields: parent.data.apiMapping?.columns.map((c) => c.name.trim()) || [],
+      rows: results.find((r) => r.id === parent.id)?.rows,
+      load: async () => (await evaluate(parent.id, new Map())).at(-1).rows,
+    };
+  }
+  function evaluate(stop, cache) {
+    return executePipeline(config, {
+      read: (key, id, input) => read(key, id, input, cache),
       notebook: runNotebook,
       stop,
       resolveNotebook: (id) =>
@@ -316,6 +327,13 @@ function Workspace({ company, reports }) {
           .map((c) => c.source)
           .join("\n\n"),
     });
+  }
+  async function run(stop) {
+    responses.current.clear();
+    showRaw(null);
+    setPreview(null);
+    setResults([]);
+    const output = await evaluate(stop, responses.current);
     setResults(output);
     choose(output.at(-1));
   }
@@ -482,6 +500,7 @@ function Workspace({ company, reports }) {
             setSamples(copy);
           }}
           graph={config}
+          inputFor={inputFor}
           onApiPreview={previewMapping}
           change={(patch, layout) =>
             layout ? setConfig((old) => ({ ...old, ...patch })) : update(patch)
@@ -646,6 +665,12 @@ function Workspace({ company, reports }) {
 
           {isApi && (
             <p>
+              {responses.current.get(preview.id).responses && (
+                <strong>
+                  {responses.current.get(preview.id).responses.length} chained
+                  request(s) /{" "}
+                </strong>
+              )}
               {binding?.apiMapping
                 ? "Mapped output feeds the next step. Raw response shows the provider data before mapping."
                 : "No mapping applied. Explore the response to select columns for the next step."}
@@ -656,11 +681,10 @@ function Workspace({ company, reports }) {
             key={String(preview.id) + raw}
             rows={
               raw
-                ? project(responses.current.get(preview.id).data, null).map(
-                    (v) =>
-                      v && typeof v === "object" && !Array.isArray(v)
-                        ? v
-                        : { value: v },
+                ? mapSeries(responses.current.get(preview.id), null).map((v) =>
+                    v && typeof v === "object" && !Array.isArray(v)
+                      ? v
+                      : { value: v },
                   )
                 : preview.rows
             }
@@ -700,6 +724,7 @@ function Workspace({ company, reports }) {
             <ApiStudio
               company={company}
               data={binding}
+              upstream={inputFor(preview.id)}
               existing={responses.current.get(preview.id)}
               close={() => explore(false)}
               apply={(values, response, rows) => {

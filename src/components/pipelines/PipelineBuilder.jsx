@@ -491,7 +491,9 @@ function Block({ data, selected }) {
                   : "New snapshot");
   return (
     <div className={"flow-card " + (selected ? "active" : "")}>
-      {group !== "source" && <Handle type="target" position={Position.Left} />}
+      {(group !== "source" || kind === "api") && (
+        <Handle type="target" position={Position.Left} />
+      )}
       <small>{groups[group]}</small>
       <div>
         {["database", "connector"].includes(kind) && data.providerId ? (
@@ -549,6 +551,7 @@ function Board({
   onFile,
   onConnector,
   onApiPreview,
+  inputFor,
 }) {
   const { nodes, edges } = graph;
   const [selected, select] = useState(null);
@@ -769,7 +772,7 @@ function Board({
       () => flow.fitView({ padding: 0.18, maxZoom: 1, duration: 230 }),
       80,
     );
-  function add(kind, point) {
+  function add(kind, point, upstream) {
     if (busy || !Object.hasOwn(types, kind)) return;
     const group = stage(kind);
 
@@ -795,7 +798,18 @@ function Board({
       if (canLink({ nodes: nextNodes, edges: links }, link))
         links = [...links, link];
     };
-    if (!point) {
+    if (upstream) {
+      next.position = { x: upstream.position.x + 268, y: upstream.position.y };
+      connect(upstream, next);
+      while (
+        nodes.some(
+          (n) =>
+            Math.abs(n.position.x - next.position.x) < 215 &&
+            Math.abs(n.position.y - next.position.y) < 115,
+        )
+      )
+        next.position.y += 144;
+    } else if (!point) {
       if (group === "source") {
         const head = nodes.find(
           (n) =>
@@ -1233,6 +1247,8 @@ function Board({
             busy={busy}
             sources={sources}
             patch={patch}
+            upstream={inputFor(selected)}
+            chain={() => add("api", null, node)}
             onApiPreview={(values, result, rows) =>
               onApiPreview(selected, values, result, rows)
             }

@@ -1,4 +1,4 @@
-import { project } from "./apiMapping.js";
+import { requestSeries, mapSeries } from "./apiChain.js";
 export function connectionList(notebooks) {
   return Object.values(notebooks)
     .filter((n) => n?.type === "api" && n.connected === true)
@@ -53,6 +53,7 @@ export async function fetchConnection(
   confirmRead,
   getToken = tokenForRequest,
   capture,
+  input,
 ) {
   const match = connectionList(notebooks).find(
     (n) => n.notebookId === binding.notebookId && n.cellId === binding.cellId,
@@ -65,15 +66,18 @@ export async function fetchConnection(
     (c) => c.id === match.cellId,
   );
   const config = JSON.parse(cell.source);
-  const result = await executeRequest(
+  const result = await requestSeries(
     config,
-    match.server,
+    input,
+    binding.inputMode,
     confirmRead,
-    getToken,
-    match.label,
+    (request, approve) =>
+      executeRequest(request, match.server, approve, getToken, match.label),
+    new URL(config.url).origin +
+      (match.server ? " via Newsconseen" : " via your browser"),
   );
   capture?.(result);
-  return project(result.data, binding.apiMapping);
+  return mapSeries(result, binding.apiMapping);
 }
 export async function executeRequest(
   config,

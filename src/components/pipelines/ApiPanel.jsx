@@ -12,6 +12,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
+import ChainInput from "./ChainInput";
 import ApiStudio, { drafts } from "./ApiStudio";
 import { connectionList } from "@/services/apiExtraction";
 import { apiSources } from "@/services/apiSources";
@@ -22,11 +23,14 @@ export default function ApiPanel({
   company,
   patch,
   onApiPreview,
+  upstream,
+  chain,
   close,
   remove,
   preview,
   busy,
 }) {
+  const [sample, setSample] = useState(null);
   const [query, setQuery] = useState("");
   const [editor, edit] = useState(null);
   const [browse, setBrowse] = useState(!data.source);
@@ -46,6 +50,7 @@ export default function ApiPanel({
     patch({
       source: "api",
       apiMapping: null,
+      inputMode: upstream ? "first" : null,
       apiTable: item.table || "",
       notebookId: item.notebookId || "",
       cellId: item.cellId || "",
@@ -61,6 +66,7 @@ export default function ApiPanel({
       {editor && (
         <ApiStudio
           company={company}
+          upstream={upstream}
           data={editor.existing ? data : {}}
           draft={editor.draft}
           close={() => edit(null)}
@@ -98,6 +104,12 @@ export default function ApiPanel({
         {browse ? (
           <>
             <div className="cp-tools">
+              {upstream && (
+                <p>
+                  Input from <b>{upstream.name}</b>. Insert a field to build a
+                  chained request.
+                </p>
+              )}
               <button
                 className="cp-primary api-add"
                 onClick={() => {
@@ -242,6 +254,21 @@ export default function ApiPanel({
                     Requires the Newsconseen Railway API service.
                   </p>
                 )}
+                {upstream && (
+                  <ChainInput
+                    upstream={upstream}
+                    rows={
+                      sample?.id === upstream.id ? sample.rows : upstream.rows
+                    }
+                    setRows={(rows) => setSample({ id: upstream.id, rows })}
+                    params={Object.keys(selected.params)}
+                    mode={data.inputMode || "first"}
+                    onMode={(inputMode) => patch({ inputMode })}
+                    onInsert={(field, key) =>
+                      patch({ params: { ...data.params, [key]: field } })
+                    }
+                  />
+                )}
                 <h4>Request parameters</h4>
                 {Object.keys(selected.params).map((field) => (
                   <label key={field} className="cp-label">
@@ -280,6 +307,10 @@ export default function ApiPanel({
             >
               <Play size={14} />
               Preview this step
+            </button>
+            <button onClick={chain} className="cp-primary">
+              <Link2 size={14} />
+              Chain API
             </button>
             <button onClick={() => setBrowse(true)}>Choose another API</button>
           </div>
