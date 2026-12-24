@@ -1,5 +1,15 @@
 export const stage = (kind) =>
-  ["api", "connector", "table", "file", "snapshot"].includes(kind)
+  [
+    "api",
+    "web",
+    "database",
+    "warehouseInput",
+    "pythonInput",
+    "connector",
+    "table",
+    "file",
+    "snapshot",
+  ].includes(kind)
     ? "source"
     : [
           "Python",
@@ -21,12 +31,24 @@ export const stage = (kind) =>
 export function step(kind, position, settings = {}) {
   const data = {
     kind,
-    source: kind === "file" ? "file" : kind === "table" ? "products" : "",
+    source:
+      kind === "pythonInput"
+        ? "notebook"
+        : ["web", "file"].includes(kind)
+          ? "file"
+          : kind === "table"
+            ? "products"
+            : "",
     field: "",
     contains: "",
     unique: "",
     join: "",
-    script: kind === "SQL" ? "SELECT * FROM source" : "output = df.copy()",
+    script:
+      kind === "pythonInput"
+        ? 'output = pd.DataFrame([{"example": 1}])'
+        : kind === "SQL"
+          ? "SELECT * FROM source"
+          : "output = df.copy()",
     ...settings,
   };
   return {

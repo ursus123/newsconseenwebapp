@@ -1,3 +1,4 @@
+import { parseExtractFile } from "@/services/extractFiles";
 import { readApi } from "@/services/apiSources";
 import PipelineBuilder from "@/components/pipelines/PipelineBuilder";
 import { executePipeline } from "@/services/pipelineExecution";
@@ -151,7 +152,7 @@ function Workspace({ company, reports }) {
   const [outputName, setOutputName] = useState("");
   const [session, setSession] = useState(0);
   function resetInputs() {
-    setSession(s => s + 1);
+    setSession((s) => s + 1);
     setFiles({});
     setSamples({});
 
@@ -245,8 +246,11 @@ function Workspace({ company, reports }) {
       return readApi(config.nodes.find((n) => n.id === id).data);
     if (key === "sample") return validateRows(sample?.rows);
     if (key === "file") {
-      if (!file) throw Error("Choose a JSON file.");
-      return validateRows(JSON.parse(await file.text()));
+      if (!file) throw Error("Choose a file or download a web source.");
+      return parseExtractFile(
+        file,
+        config.nodes.find((n) => n.id === id)?.data.sheet,
+      );
     }
     if (!Object.hasOwn(sources, key))
       return validateRows((await asset(key)).records);
@@ -276,7 +280,7 @@ function Workspace({ company, reports }) {
       .map(({ data, id }) =>
         stage(data.kind) === "source"
           ? data.source === "file"
-            ? files[id]?.name || "JSON file"
+            ? files[id]?.name || "File"
             : data.source === "sample"
               ? samples[id]?.name || "sample"
               : data.kind === "api"

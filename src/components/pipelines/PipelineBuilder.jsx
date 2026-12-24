@@ -1,3 +1,4 @@
+import WebInput from "./WebInput";
 import ApiPanel from "./ApiPanel";
 import ConnectorPanel, { ProviderMark } from "./ConnectorPanel";
 import React, { useState } from "react";
@@ -29,7 +30,9 @@ import {
   CheckCircle2,
   Plug,
   Table2,
-  FileJson,
+  FolderOpen,
+  Earth,
+  HardDrive,
   Database,
   BookOpen,
   Code2,
@@ -429,10 +432,14 @@ const types = {
   union: ["Union", Layers],
   validate: ["Validate fields", CheckCircle2],
   api: ["APIs", Globe],
-  connector: ["Connector", Plug],
+  web: ["Web", Earth],
+  connector: ["Connectors", Plug],
+  file: ["Files", FolderOpen],
+  database: ["Database", Database],
   table: ["App or master table", Table2],
-  file: ["JSON file", FileJson],
-  snapshot: ["Saved dataset", Database],
+  warehouseInput: ["Data Warehouse", Warehouse],
+  pythonInput: ["Python Notebook", BookOpen],
+  snapshot: ["Saved dataset", HardDrive],
   Python: ["Python notebook", BookOpen],
   SQL: ["SQL query", Code2],
   Visual: ["Filter & deduplicate", ListFilter],
@@ -461,7 +468,11 @@ function Block({ data, selected }) {
     ? "Design only"
     : data.caption ||
       (group === "source"
-        ? data.source || "Choose source"
+        ? kind === "web"
+          ? "Website or download"
+          : kind === "pythonInput"
+            ? "Python / pandas"
+            : data.source || "Choose source"
         : kind === "Python"
           ? "Python · pandas"
           : kind === "SQL"
@@ -481,7 +492,7 @@ function Block({ data, selected }) {
       {group !== "source" && <Handle type="target" position={Position.Left} />}
       <small>{groups[group]}</small>
       <div>
-        {kind === "connector" && data.providerId ? (
+        {["database", "connector"].includes(kind) && data.providerId ? (
           <ProviderMark id={data.providerId} category={data.category} />
         ) : (
           <SymbolIcon kind={kind} />
@@ -1198,12 +1209,12 @@ function Board({
           )}
           {nodes.length > 0 && (
             <div className="flow-hint">
-              Click for actions &middot; Double-click to edit &middot; Shift-click to select
-              multiple
+              Click for actions &middot; Double-click to edit &middot;
+              Shift-click to select multiple
             </div>
           )}
         </div>
-        {["api", "connector"].includes(data?.kind) && (
+        {["api", "connector", "database"].includes(data?.kind) && (
           <InputPanel
             key={selected}
             company={company}
@@ -1233,7 +1244,7 @@ function Board({
             }}
           />
         )}
-        {data && !["api", "connector"].includes(data.kind) && (
+        {data && !["api", "connector", "database"].includes(data.kind) && (
           <aside className="flow-settings">
             <div>
               <SymbolIcon kind={data.kind} />
@@ -1333,7 +1344,7 @@ function Board({
                     </label>
                   );
                 })}
-              {["table", "snapshot"].includes(data.kind) && (
+              {["table", "snapshot", "warehouseInput"].includes(data.kind) && (
                 <label>
                   Source
                   <select
@@ -1346,22 +1357,45 @@ function Board({
                     }
                   >
                     <option value="">Choose source</option>
-                    {data.kind === "snapshot"
-                      ? datasets.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name} · {new Date(a.created_at).toLocaleString()}
-                          </option>
-                        ))
+                    {data.kind !== "table"
+                      ? datasets
+                          .filter(
+                            (a) =>
+                              data.kind === "snapshot" ||
+                              a.kind === "warehouse",
+                          )
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name} ·{" "}
+                              {new Date(a.created_at).toLocaleString()}
+                            </option>
+                          ))
                       : options}
                   </select>
                 </label>
               )}
+              {data.kind === "web" && (
+                <WebInput
+                  key={selected}
+                  file={file}
+                  attach={(f) => onFile(f, selected)}
+                />
+              )}
+              {["file", "web"].includes(data.kind) && (
+                <label>
+                  Excel worksheet (blank for first)
+                  <input
+                    value={data.sheet || ""}
+                    onChange={(e) => patch({ sheet: e.target.value })}
+                  />
+                </label>
+              )}
               {data.kind === "file" && (
                 <label>
-                  JSON array · up to 4.5 MB
+                  CSV, Excel or JSON · up to 4.5 MB
                   <input
                     type="file"
-                    accept=".json"
+                    accept=".csv,.xlsx,.xls,.json"
                     onChange={(e) => onFile(e.target.files[0], selected)}
                   />
                   {file?.name}
@@ -1374,10 +1408,12 @@ function Board({
                   {input("unique", "Keep first by column")}
                 </>
               )}
-              {["Python", "SQL"].includes(data.kind) && (
+              {["Python", "SQL", "pythonInput"].includes(data.kind) && (
                 <>
                   <label>
-                    Additional table
+                    {data.kind === "pythonInput"
+                      ? "Optional source table"
+                      : "Additional table"}
                     <select
                       value={data.join}
                       onChange={(e) => patch({ join: e.target.value })}
@@ -1386,7 +1422,7 @@ function Board({
                       {options}
                     </select>
                   </label>
-                  {data.kind === "Python" && (
+                  {data.kind !== "SQL" && (
                     <label>
                       Link Query Builder notebook
                       <select
@@ -1398,7 +1434,7 @@ function Board({
                           patch({
                             notebookId: n?.id || "",
                             caption: n?.name || "",
-                            script: n ? "" : "output = df.copy()",
+                            script: n ? "" : step(data.kind, {}).data.script,
                           });
                         }}
                       >
@@ -1412,8 +1448,10 @@ function Board({
                     </label>
                   )}
                   <p>
-                    {data.kind === "Python"
-                      ? "Use df for incoming rows. Set output to a DataFrame."
+                    {data.kind !== "SQL"
+                      ? data.kind === "pythonInput"
+                        ? "Create output as a pandas DataFrame. The optional table is available as df. Runs in the browser."
+                        : "Use df for incoming rows. Set output to a DataFrame."
                       : "Query the source table with SQLite."}{" "}
                     {data.join &&
                       "Additional table: " +

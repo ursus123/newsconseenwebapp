@@ -73,7 +73,19 @@ export async function executePipeline(
       evaluate({ source: rows }, "output = sql(" + JSON.stringify(query) + ")");
     try {
       if (stage(kind) === "source") {
-        rows = validateRows(await table(source, id));
+        if (kind === "pythonInput") {
+          const tables = {};
+          if (data.join) tables.source = await table(data.join);
+          rows = await evaluate(
+            tables,
+            data.notebookId
+              ? required(
+                  resolveNotebook?.(data.notebookId),
+                  "a linked notebook available on this device",
+                )
+              : required(data.script, "a Python script"),
+          );
+        } else rows = validateRows(await table(source, id));
         if (data.filter)
           rows = await sql("SELECT * FROM source WHERE " + data.filter);
         if (data.limit) {

@@ -111,7 +111,10 @@ export default function ConnectorPanel({
     data.source === "sample" ? "" : data.source || "",
   );
   const [label, setLabel] = useState(data.providerId ? data.caption || "" : "");
-  const providers = catalogData.connectors;
+  const providers =
+    data.kind === "database"
+      ? catalogData.connectors.filter((c) => c.category === "database")
+      : catalogData.connectors;
   const provider = providers.find((c) => c.id === selected);
   const schedule = scheduleByConnector[selected];
   const configured = (id) => !!scheduleByConnector[id];
@@ -194,7 +197,13 @@ export default function ConnectorPanel({
           </button>
         )}
         <div>
-          <h3>{catalog ? "Connectors" : chosen || "Synced table"}</h3>
+          <h3>
+            {catalog
+              ? data.kind === "database"
+                ? "Database"
+                : "Connectors"
+              : chosen || "Synced table"}
+          </h3>
           <p>
             {catalog
               ? "Select a source for this step"
