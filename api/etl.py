@@ -82,7 +82,35 @@ class PinnedConnection(http.client.HTTPSConnection):
             raise
 
 
-def extract(url):
+def request_options(method, fields, body):
+    if method not in ("GET", "POST"):
+        raise Failure(400, "Choose GET or POST.")
+    if not isinstance(fields, dict) or len(fields) > 12:
+        raise Failure(400, "Use at most 12 public headers.")
+    headers = {"Accept": "application/json", "User-Agent": "Newsconseen-ETL/2.0"}
+    seen = set()
+    for name, value in fields.items():
+        key = name.lower()
+        if (not re.fullmatch(r"accept|accept-language|x-[a-z0-9-]{1,60}", key)
+                or re.search("auth|token|cookie|secret|key|proxy|forward|host|real-ip|rewrite|original|method|override|internal|vercel", key)
+                or key in seen or not isinstance(value, str) or not re.fullmatch(r"[ -~]{1,512}", value)):
+            raise Failure(400, "Use public Accept, Accept-Language or non-sensitive X- headers only.")
+        seen.add(key)
+        headers["Accept" if key == "accept" else name] = value
+    if method == "POST":
+        if not isinstance(body, (dict, list)):
+            raise Failure(400, "Provide a JSON object or array for POST.")
+        headers["Content-Type"] = "application/json"
+        return headers, json.dumps(body, allow_nan=False).encode()
+    if body is not None:
+        raise Failure(400, "GET does not accept a request body.")
+    return headers, None
+
+
+def extract(url, method="GET", fields=None, body=None, info=None):
+    headers, content = request_options(method, {} if fields is None else fields, body)
+    if info is None:
+        info = {}
     deadline = time.monotonic() + 18
     origin, _ = target(url)
     for hop in range(4):
@@ -91,10 +119,18 @@ def extract(url):
             raise Failure(502, f"HTTP {status} redirect to {host} blocked. Check provider availability or supply its direct API URL.")
         conn = PinnedConnection(host, timeout=6)
         try:
-            conn.request("GET", path, headers={"Accept": "application/json", "User-Agent": "Newsconseen-ETL/1.0"})
+            conn.request(method, path, body=content, headers=headers)
             result = conn.getresponse()
             status = result.status
+            info.clear()
+            info.update(Status=status, Redirects=hop)
+            for key in ("Content-Type", "Last-Modified", "Retry-After", "ETag"):
+                field = result.getheader(key)
+                if isinstance(field, str) and re.fullmatch(r"[ -~]{1,256}", field):
+                    info[key] = field
             if status in (301, 302, 303, 307, 308) and result.getheader("Location"):
+                if method != "GET":
+                    raise Failure(502, f"HTTP {status}. POST redirects require a direct endpoint.")
                 url = urljoin(url, result.getheader("Location"))
                 continue
             if not 200 <= status < 300:
@@ -128,6 +164,8 @@ def extract(url):
 
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
+        started = time.monotonic()
+        info = {}
         try:
             if self.headers.get_content_type() != "application/json":
                 raise Failure(415, "Expected JSON.")
@@ -136,9 +174,9 @@ class handler(BaseHTTPRequestHandler):
                 raise Failure(413, "Check request size.")
             authenticate(self.headers.get("Authorization", ""))
             data = json.loads(self.rfile.read(length))
-            if not isinstance(data, dict) or set(data) != {"url"}:
-                raise Failure(400, "Provide only the public API URL.")
-            payload, code = extract(data["url"]), 200
+            if not isinstance(data, dict) or "url" not in data or set(data) - {"url","method","headers","body"}:
+                raise Failure(400, "Provide a URL and supported request options.")
+            payload, code = extract(data["url"], data.get("method", "GET"), data.get("headers"), data.get("body"), info), 200
         except Exception as exc:
             code, message = 502, "Could not reach the API service."
             if isinstance(exc, Failure):
@@ -156,5 +194,8 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "private, no-store")
         self.send_header("Content-Length", str(len(payload)))
+        info["Duration"] = int((time.monotonic() - started) * 1000)
+        for key, value in info.items():
+            self.send_header("X-ETL-" + key, str(value))
         self.end_headers()
         self.wfile.write(payload)

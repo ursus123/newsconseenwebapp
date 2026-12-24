@@ -711,7 +711,7 @@ function Board({
   function keys(e) {
     if (
       busy ||
-      e.target.closest("input,textarea,select,[contenteditable],aside") ||
+      e.target.closest("input,textarea,select,[contenteditable],aside,dialog") ||
       e.altKey
     )
       return;

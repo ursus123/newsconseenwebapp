@@ -1,0 +1,735 @@
+import React, { useState, useMemo, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
+import {
+  Braces,
+  ChevronRight,
+  ChevronDown,
+  Globe,
+  Maximize2,
+  Minimize2,
+  Play,
+  X,
+  Trash2,
+  Check,
+  Search,
+  Save,
+} from "lucide-react";
+import { NotebookStore } from "@/components/querybuilder/NotebookStore";
+import { executeRequest, connectionList } from "@/services/apiExtraction";
+import { readApi } from "@/services/apiSources";
+import {
+  inspect,
+  project,
+  defaultPath,
+  displayPath,
+  childPath,
+} from "@/services/apiMapping";
+import "./ApiStudio.css";
+
+const draftKey = "newsconseen.api.drafts.";
+export function drafts(company) {
+  try {
+    return JSON.parse(localStorage.getItem(draftKey + company) || "[]");
+  } catch {
+    return [];
+  }
+}
+function pairs(values, label) {
+  const entries = values
+    .filter(([key, value]) => key.trim() || value)
+    .map(([k, v]) => [k.trim(), v]);
+  if (
+    entries.some(([key]) => !key) ||
+    new Set(entries.map(([k]) => (label === "Header" ? k.toLowerCase() : k)))
+      .size !== entries.length
+  )
+    throw Error(label + " names must be unique and non-empty.");
+  return Object.fromEntries(entries);
+}
+function initial(data) {
+  const notebook = NotebookStore.get(data.notebookId);
+  const cell = notebook?.cells.find((c) => c.id === data.cellId);
+  const config = cell ? JSON.parse(cell.source) : {};
+  const url = config.url ? new URL(config.url) : null;
+  const params = Object.entries(config.params || {});
+  if (
+    url &&
+    new Set(url.searchParams.keys()).size ===
+      Array.from(url.searchParams).length
+  ) {
+    for (const [k, v] of url.searchParams)
+      if (!params.some(([key]) => key === k)) params.push([k, v]);
+    url.search = "";
+  }
+  return {
+    name: data.caption || "",
+    method: config.method || "GET",
+    url: url?.href || "",
+    params,
+    headers: Object.entries(config.headers || {}),
+    body: JSON.stringify(config.body ?? {}, null, 2),
+  };
+}
+function PairList({ label, values, change }) {
+  return (
+    <div className="as-pairs">
+      {values.map((row, i) => (
+        <div key={i}>
+          {row.map((v, j) => (
+            <input
+              key={j}
+              aria-label={label + " " + (j ? "value " : "name ") + (i + 1)}
+              value={v}
+              placeholder={j ? "Value" : "Name"}
+              onChange={(e) =>
+                change(
+                  values.map((item, index) =>
+                    index === i
+                      ? item.map((s, k) => (k === j ? e.target.value : s))
+                      : item,
+                  ),
+                )
+              }
+            />
+          ))}
+          <button
+            title={"Remove " + label}
+            onClick={() => change(values.filter((_, k) => k !== i))}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      ))}
+      <button onClick={() => change([...values, ["", ""]])}>
+        + Add {label.toLowerCase()}
+      </button>
+    </div>
+  );
+}
+function Tree({ value, path = [], name = "Response", pick, active }) {
+  const [open, toggle] = useState(path.length < 2);
+  const [count, more] = useState(30);
+  const array = Array.isArray(value);
+  const branch = value !== null && typeof value === "object";
+  const keys = branch ? Object.keys(value) : [];
+  const selected = displayPath(path) === active;
+  return (
+    <div className="as-branch">
+      <div className="as-line" data-selected={selected}>
+        {branch ? (
+          <button
+            aria-expanded={open}
+            aria-label={"Toggle " + name}
+            onClick={() => toggle(!open)}
+          >
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+        ) : (
+          <i />
+        )}
+        <b>{name}</b>
+        {branch ? (
+          <>
+            <small>
+              {array ? "[" + keys.length + "]" : "{" + keys.length + "}"}
+            </small>
+            <button
+              aria-label={"Select " + displayPath(path)}
+              onClick={() => pick(path)}
+            >
+              {selected ? <Check size={12} /> : null}
+              {array ? "Use rows" : "Use object"}
+            </button>
+            {path.some((p) => typeof p === "number") && (
+              <button
+                title="Include matching children across all parent records"
+                onClick={() =>
+                  pick(path.map((p) => (typeof p === "number" ? null : p)))
+                }
+              >
+                All parents
+              </button>
+            )}
+          </>
+        ) : (
+          <code>{JSON.stringify(value).slice(0, 200)}</code>
+        )}
+      </div>
+      {branch && open && (
+        <div className="as-child">
+          {keys.slice(0, count).map((k) => (
+            <Tree
+              key={k}
+              value={value[k]}
+              name={k}
+              path={[...path, array ? Number(k) : k]}
+              pick={pick}
+              active={active}
+            />
+          ))}
+          {keys.length > count && (
+            <button onClick={() => more(count + 50)}>Show more</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+const id = (p) => JSON.stringify(p);
+const render = (v) =>
+  v == null ? "null" : typeof v === "object" ? JSON.stringify(v) : String(v);
+const views = ["Table", "JSON explorer", "Schema", "Raw JSON", "Diagnostics"];
+export default function ApiStudio({
+  data = {},
+  company,
+  existing,
+  draft,
+  close,
+  apply,
+}) {
+  const modal = useRef(null);
+  const [full, expand] = useState(false);
+  const [tab, view] = useState(existing ? "Table" : "JSON explorer");
+  const [requestTab, section] = useState("Parameters");
+  const [form, setForm] = useState(() => draft?.form || initial(data));
+  const [original] = useState(() => JSON.stringify(form));
+  const [draftId] = useState(() => draft?.id || crypto.randomUUID());
+  const [result, setResult] = useState(existing);
+  const [busy, loading] = useState(false);
+  const [error, fail] = useState("");
+  const [note, notify] = useState("");
+  const [query, search] = useState("");
+  const [path, setPath] = useState(
+    data.apiMapping?.path || defaultPath(existing?.data),
+  );
+  const [selection, select] = useState(data.apiMapping?.columns || null);
+  const [collapsed, collapse] = useState(Boolean(existing));
+  const current = connectionList(NotebookStore.getAll()).find(
+    (c) => data.notebookId === c.notebookId && data.cellId === c.cellId,
+  );
+  const editable = !data.source || current?.server;
+  const payload = result?.data;
+  const info = result?.diagnostics;
+  const schema = useMemo(
+    () => (payload ? inspect(payload, path) : { fields: [], count: 0 }),
+    [payload, path],
+  );
+  const columns =
+    selection || schema.fields.map(({ path, name }) => ({ path, name }));
+  const mapping = { path, columns };
+  const fieldMap = new Map(columns.map((c) => [id(c.path), c]));
+  const filtered = schema.fields.filter((c) =>
+    c.name.toLowerCase().includes(query.toLowerCase()),
+  );
+  let problem = "",
+    rows = [];
+  if (payload)
+    try {
+      rows = project(payload, mapping, 100);
+    } catch (err) {
+      problem = err.message;
+    }
+  useEffect(() => {
+    const dialog = modal.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  function edit(changes) {
+    setForm({ ...form, ...changes });
+    setResult(null);
+    notify("");
+    fail("");
+    select(null);
+    setPath([]);
+  }
+  function config() {
+    if (!form.name.trim()) throw Error("Enter a connection name.");
+    const url = new URL(form.url.trim());
+    if (url.protocol !== "https:" || url.password || url.username)
+      throw Error("Enter a public HTTPS endpoint without credentials.");
+    const headers = pairs(form.headers, "Header");
+    if (
+      Object.keys(headers).some(
+        (k) =>
+          !/^(accept|accept-language|x-[a-z0-9-]+)$/i.test(k) ||
+          /token|auth|key|secret|cookie/i.test(k),
+      )
+    )
+      throw Error(
+        "Use only public Accept, Accept-Language or X- headers. Never enter credentials.",
+      );
+    return {
+      url: url.href,
+      method: form.method,
+      params: pairs(form.params, "Parameter"),
+      headers,
+      execution: "server",
+      publicRequest: true,
+      ...(form.method === "POST" ? { body: JSON.parse(form.body) } : {}),
+    };
+  }
+  async function test() {
+    loading(true);
+    fail("");
+    notify("");
+    setResult(null);
+    const start = performance.now();
+    try {
+      let next;
+      if (editable)
+        next = await executeRequest(
+          config(),
+          true,
+          (msg) => form.method === "GET" || window.confirm(msg),
+          undefined,
+          form.name,
+        );
+      else
+        await readApi({ ...data, apiMapping: null }, (r) => {
+          next = r;
+        });
+      setResult(next);
+      if (!selection) setPath(defaultPath(next.data));
+      search("");
+      view("JSON explorer");
+    } catch (err) {
+      fail(err.message);
+      view("Diagnostics");
+      setResult({
+        diagnostics: err.diagnostics || {
+          elapsed: Math.round(performance.now() - start),
+        },
+      });
+    } finally {
+      loading(false);
+    }
+  }
+  function saveDraft() {
+    try {
+      if (!form.name.trim()) throw Error("Name this draft first.");
+      if (form.headers.some(([k]) => /auth|token|secret|key|cookie/i.test(k)))
+        throw Error("Remove credential headers before saving.");
+      const list = drafts(company).filter((d) => d.id !== draftId);
+      localStorage.setItem(
+        draftKey + company,
+        JSON.stringify([{ id: draftId, form }, ...list]),
+      );
+      fail("");
+      notify("Draft saved on this device.");
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  function commit() {
+    try {
+      project(payload, mapping);
+      let update = { apiMapping: mapping };
+      if (editable && (!current || JSON.stringify(form) !== original)) {
+        const key = "api_" + crypto.randomUUID().replaceAll("-", "");
+        const cell = {
+          id: crypto.randomUUID(),
+          type: "api_config",
+          status: "idle",
+          output: null,
+          source: JSON.stringify(config(), null, 2),
+        };
+        const name = form.name.trim();
+        NotebookStore.set(key, {
+          id: key,
+          name,
+          type: "api",
+          connected: true,
+          updatedAt: new Date().toISOString(),
+          cells: [cell],
+          outputSchema: [],
+        });
+        update = {
+          ...update,
+          source: "api",
+          apiTable: "",
+          notebookId: key,
+          cellId: cell.id,
+          params: {},
+          caption: name,
+          providerName: name,
+          sourceLabel: new URL(form.url).hostname,
+        };
+      }
+      if (editable)
+        localStorage.setItem(
+          draftKey + company,
+          JSON.stringify(drafts(company).filter((d) => d.id !== draftId)),
+        );
+      apply(update);
+      close();
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  function pick(p) {
+    setPath(p);
+    select(null);
+    search("");
+    view("Table");
+  }
+  function changeColumn(field, name) {
+    const key = id(field.path);
+    if (name === null) select(columns.filter((c) => id(c.path) !== key));
+    else if (!fieldMap.has(key))
+      select([...columns, { path: field.path, name }]);
+    else select(columns.map((c) => (id(c.path) === key ? { ...c, name } : c)));
+  }
+  return createPortal(
+    <dialog
+      ref={modal}
+      className={"api-studio" + (full ? " as-full" : "")}
+      aria-label="API workspace"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <header>
+        <span className="as-mark">
+          <Globe size={20} />
+        </span>
+        <div>
+          <small>EXTRACT / API</small>
+          <h2>{form.name || "Add custom API"}</h2>
+        </div>
+        <button
+          title={full ? "Restore window" : "Full screen"}
+          onClick={() => expand(!full)}
+        >
+          {full ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+        </button>
+        <button
+          aria-label="Close API workspace"
+          disabled={busy}
+          onClick={close}
+        >
+          <X size={19} />
+        </button>
+      </header>
+      <main className={collapsed ? "as-collapsed" : ""}>
+        {!collapsed && (
+          <fieldset disabled={busy} className="as-request">
+            <h3>Request</h3>
+            {editable ? (
+              <>
+                <label>
+                  Connection name
+                  <input
+                    maxLength={100}
+                    value={form.name}
+                    onChange={(e) => edit({ name: e.target.value })}
+                    placeholder="Election results"
+                  />
+                </label>
+                <label>
+                  Endpoint URL
+                  <textarea
+                    rows={3}
+                    value={form.url}
+                    placeholder="https://example.org/results"
+                    onChange={(e) => edit({ url: e.target.value })}
+                  />
+                </label>
+                <div className="as-actions">
+                  <select
+                    aria-label="HTTP method"
+                    value={form.method}
+                    onChange={(e) => {
+                      edit({ method: e.target.value });
+                      section(
+                        e.target.value === "POST" ? "Body" : "Parameters",
+                      );
+                    }}
+                  >
+                    <option>GET</option>
+                    <option>POST</option>
+                  </select>
+                  <button className="as-primary" onClick={test}>
+                    <Play size={14} />
+                    {busy ? "Testing..." : "Test connection"}
+                  </button>
+                </div>
+                <nav>
+                  {[
+                    "Parameters",
+                    "Headers",
+                    ...(form.method === "POST" ? ["Body"] : []),
+                  ].map((t) => (
+                    <button
+                      key={t}
+                      aria-pressed={requestTab === t}
+                      onClick={() => section(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </nav>
+                {requestTab === "Body" ? (
+                  <label>
+                    JSON body
+                    <textarea
+                      rows={7}
+                      value={form.body}
+                      onChange={(e) => edit({ body: e.target.value })}
+                    />
+                  </label>
+                ) : requestTab === "Headers" ? (
+                  <>
+                    <PairList
+                      label="Header"
+                      values={form.headers}
+                      change={(headers) => edit({ headers })}
+                    />
+                    <p>Accept, Accept-Language and public X- headers only.</p>
+                  </>
+                ) : (
+                  <PairList
+                    label="Parameter"
+                    values={form.params}
+                    change={(params) => edit({ params })}
+                  />
+                )}
+                <p>
+                  Use public values only. Requests run on the server. Drafts and
+                  connections stay on this device. Editing a saved request
+                  creates a new connection.
+                </p>
+                <button className="as-save" onClick={saveDraft}>
+                  <Save size={14} />
+                  Save draft
+                </button>
+              </>
+            ) : (
+              <>
+                <p>
+                  {current
+                    ? "This connection uses local Query Builder settings."
+                    : "Edit built-in parameters in the step settings."}
+                </p>
+                <button className="as-primary" onClick={test}>
+                  {busy ? "Testing..." : "Test connection"}
+                </button>
+              </>
+            )}
+            {note && <p role="status">{note}</p>}
+          </fieldset>
+        )}
+        <section className="as-response">
+          <div className="as-row">
+            <button onClick={() => collapse(!collapsed)}>
+              {collapsed ? "Show request" : "Hide request"}
+            </button>
+            <strong>Response</strong>
+            {info && (
+              <span>
+                {info.status && "HTTP " + info.status + " / "}
+                {info.elapsed} ms{" "}
+                {info.bytes != null &&
+                  " / " + info.bytes.toLocaleString() + " B"}
+              </span>
+            )}
+          </div>
+          <nav>
+            {views.map((t) => (
+              <button
+                key={t}
+                aria-pressed={tab === t}
+                disabled={!payload && t !== "Diagnostics"}
+                onClick={() => view(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </nav>
+          {error && <div role="alert">{error}</div>}
+          {payload && (
+            <div className="as-path">
+              <code title={displayPath(path)}>{displayPath(path)}</code>
+              <span>
+                {schema.count} rows / {columns.length} columns
+              </span>
+              <button onClick={() => pick([])}>Root</button>
+            </div>
+          )}
+          <div className="as-scroll">
+            {tab === "Diagnostics" ? (
+              <dl>
+                {Object.entries({
+                  Method: info?.method,
+                  Host: info?.host,
+                  Execution: info?.mode,
+                  "Provider HTTP": info?.status,
+                  "Service HTTP": info?.serviceStatus,
+                  "Elapsed (ms)": info?.elapsed,
+                  "Server (ms)": info?.serverTime,
+                  "Response bytes": info?.bytes,
+                  Redirects: info?.redirects,
+                  "Content-Type": info?.contentType,
+                  ETag: info?.etag,
+                  "Last-Modified": info?.modified,
+                  "Retry-After": info?.retry,
+                })
+                  .filter(([, v]) => v != null)
+                  .map(([k, v]) => (
+                    <React.Fragment key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </React.Fragment>
+                  ))}
+                {!info && (
+                  <p>Test the request to inspect its status and timing.</p>
+                )}
+              </dl>
+            ) : !payload ? (
+              <div className="as-empty">
+                <Braces size={36} />
+                <h3>
+                  {busy ? "Waiting for a response" : "Explore your response"}
+                </h3>
+                <p>
+                  Test the connection to choose rows, flatten objects and select
+                  output columns.
+                </p>
+              </div>
+            ) : tab === "Raw JSON" ? (
+              <pre>{JSON.stringify(payload, null, 2)}</pre>
+            ) : tab === "JSON explorer" ? (
+              <>
+                <p>
+                  Choose an object for a single record or an array for one row
+                  per item.
+                </p>
+                <Tree value={payload} pick={pick} active={displayPath(path)} />
+              </>
+            ) : tab === "Schema" ? (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Field</th>
+                    <th>Type</th>
+                    <th>Null or missing</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {schema.fields.map((c) => (
+                    <tr key={id(c.path)}>
+                      <td>{c.name}</td>
+                      <td>{c.type}</td>
+                      <td>{c.missing}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="as-table">
+                <div className="as-fields">
+                  <div className="as-actions">
+                    <Search size={15} />
+                    <input
+                      aria-label="Find fields"
+                      placeholder="Find fields"
+                      value={query}
+                      onChange={(e) => search(e.target.value)}
+                    />
+                    <button onClick={() => select(null)}>All</button>
+                    <button onClick={() => select([])}>None</button>
+                  </div>
+                  {schema.fields.map((c) => {
+                    if (!filtered.includes(c)) return null;
+                    const chosen = fieldMap.get(id(c.path));
+                    return (
+                      <div key={id(c.path)}>
+                        <label title={c.name}>
+                          <input
+                            type="checkbox"
+                            checked={!!chosen}
+                            onChange={(e) =>
+                              changeColumn(c, e.target.checked ? c.name : null)
+                            }
+                          />
+                          <span>{c.name}</span>
+                        </label>
+                        {chosen ? (
+                          <input
+                            aria-label={"Rename " + c.name}
+                            value={chosen.name}
+                            onChange={(e) => changeColumn(c, e.target.value)}
+                          />
+                        ) : (
+                          <small>{c.type}</small>
+                        )}
+                        {c.types.has("array") && (
+                          <button
+                            onClick={() =>
+                              pick(childPath(payload, path, c.path))
+                            }
+                          >
+                            Rows
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="as-grid">
+                  {problem ? (
+                    <p role="alert">{problem}</p>
+                  ) : (
+                    <table>
+                      <thead>
+                        <tr>
+                          {columns.map((c) => (
+                            <th key={id(c.path)}>{c.name}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((r, i) => (
+                          <tr key={i}>
+                            {columns.map((c) => (
+                              <td key={id(c.path)}>
+                                {render(r[c.name.trim()]).slice(0, 240)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+      <footer>
+        <span>
+          {payload
+            ? "Preview up to 100 rows / 250 detected fields. " +
+              (schema.count > 1000
+                ? "Select a smaller result to continue."
+                : "")
+            : "No response stored in pipeline versions."}
+        </span>
+        {payload && tab !== "Table" && (
+          <button onClick={() => view("Table")}>Convert to table</button>
+        )}
+        <button
+          className="as-primary"
+          onClick={commit}
+          disabled={busy || !payload || !!problem || schema.count > 1000}
+        >
+          <Check size={15} />
+          Use in pipeline
+        </button>
+      </footer>
+    </dialog>,
+    document.body,
+  );
+}

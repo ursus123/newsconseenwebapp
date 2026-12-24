@@ -1,3 +1,4 @@
+import { project } from "./apiMapping";
 import {
   OPEN_DATA_TABLES,
   fetchOpenDataTable,
@@ -80,11 +81,27 @@ export const apiSources = [
   ...group("United States", US_TABLES),
 ];
 
-export async function readApi(data) {
+export async function readApi(data, capture) {
   if (data.notebookId)
-    return fetchConnection(data, NotebookStore.getAll(), (message) =>
-      window.confirm(message),
+    return fetchConnection(
+      data,
+      NotebookStore.getAll(),
+      (message) => window.confirm(message),
+      undefined,
+      capture,
     );
+  const started = performance.now();
+  const rows = await readBuiltin(data);
+  capture?.({
+    data: rows,
+    diagnostics: {
+      mode: "Built-in adapter",
+      elapsed: Math.round(performance.now() - started),
+    },
+  });
+  return project(rows, data.apiMapping);
+}
+async function readBuiltin(data) {
   const def = apiSources.find((a) => a.table === data.apiTable);
   if (!def) throw Error("Choose an API first.");
   const params = Object.fromEntries(

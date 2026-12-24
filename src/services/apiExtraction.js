@@ -1,3 +1,4 @@
+import { project } from "./apiMapping.js";
 export function connectionList(notebooks) {
   return Object.values(notebooks)
     .filter((n) => n?.type === "api" && n.connected === true)
@@ -15,9 +16,11 @@ export function connectionList(notebooks) {
           host = url.hostname;
           server =
             config.execution === "server" &&
-            !Object.keys(config.headers || {}).length;
+            (config.publicRequest === true ||
+              !Object.keys(config.headers || {}).length);
           allowed =
-            method === "GET" &&
+            (method === "GET" ||
+              (server && config.publicRequest === true && method === "POST")) &&
             url.protocol === "https:" &&
             !url.username &&
             !url.password;
@@ -49,6 +52,7 @@ export async function fetchConnection(
   notebooks,
   confirmRead,
   getToken = tokenForRequest,
+  capture,
 ) {
   const match = connectionList(notebooks).find(
     (n) => n.notebookId === binding.notebookId && n.cellId === binding.cellId,
@@ -61,14 +65,41 @@ export async function fetchConnection(
     (c) => c.id === match.cellId,
   );
   const config = JSON.parse(cell.source);
+  const result = await executeRequest(
+    config,
+    match.server,
+    confirmRead,
+    getToken,
+    match.label,
+  );
+  capture?.(result);
+  return project(result.data, binding.apiMapping);
+}
+export async function executeRequest(
+  config,
+  server,
+  confirmRead,
+  getToken = tokenForRequest,
+  label = "this API",
+) {
+  const method = (config.method || "GET").toUpperCase();
   const url = new URL(config.url);
   if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    !(method === "GET" || (server && method === "POST"))
+  )
+    throw Error("Choose a supported public HTTPS endpoint.");
+  if (
     !confirmRead(
-      "Read " +
-        match.label +
+      (method === "POST"
+        ? "POST can change external data. Send this request for "
+        : "Read ") +
+        label +
         " from " +
         url.origin +
-        (match.server
+        (server
           ? " through the Newsconseen server?"
           : " using your local Query Builder connection?"),
     )
@@ -78,14 +109,21 @@ export async function fetchConnection(
     url.searchParams.set(key, value);
 
   url.hash = "";
-  const response = match.server
+  const start = performance.now();
+  const response = server
     ? await fetch("/api/etl", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: "Bearer " + (await getToken()),
         },
-        body: JSON.stringify({ url: url.href }),
+        body: JSON.stringify({
+          url: url.href,
+          ...(method === "POST" ? { method, body: config.body } : {}),
+          ...(Object.keys(config.headers || {}).length
+            ? { headers: config.headers }
+            : {}),
+        }),
         credentials: "omit",
         redirect: "error",
         signal: AbortSignal.timeout(30000),
@@ -100,20 +138,40 @@ export async function fetchConnection(
         referrerPolicy: "no-referrer",
         signal: AbortSignal.timeout(30000),
       });
-  if (match.server && !response.ok) {
-    const result = await response.json().catch(() => null);
-    throw Error(
-      result?.error || "Extraction service returned HTTP " + response.status,
-    );
+
+  const header = (name) =>
+    response.headers.get(server ? "X-ETL-" + name : name);
+  const diagnostics = {
+    method,
+    host: url.hostname,
+    mode: server ? "Newsconseen server" : "Browser",
+    status: server ? header("Status") : response.status,
+    serviceStatus: server ? response.status : null,
+    elapsed: Math.round(performance.now() - start),
+    serverTime: server ? header("Duration") : null,
+    redirects: server ? header("Redirects") : null,
+    contentType: header("Content-Type"),
+    etag: header("ETag"),
+    modified: header("Last-Modified"),
+    retry: header("Retry-After"),
+  };
+  const text = await response.text();
+  diagnostics.bytes = new Blob([text]).size;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw Object.assign(Error("Expected JSON. HTTP " + response.status), {
+      diagnostics,
+    });
   }
   if (!response.ok)
-    throw Error(
-      "API request failed (HTTP " +
-        response.status +
-        "). Check the connection in Query Builder.",
+    throw Object.assign(
+      Error(
+        (server && data?.error) ||
+          "API request failed (HTTP " + response.status + ").",
+      ),
+      { diagnostics },
     );
-  const data = await response.json();
-  return Array.isArray(data)
-    ? data
-    : [data?.results, data?.data, data?.items].find(Array.isArray) || [data];
+  return { data, diagnostics };
 }

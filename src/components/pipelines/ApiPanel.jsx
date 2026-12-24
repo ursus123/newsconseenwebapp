@@ -12,12 +12,14 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
-import { connectionList, fetchConnection } from "@/services/apiExtraction";
+import ApiStudio, { drafts } from "./ApiStudio";
+import { connectionList } from "@/services/apiExtraction";
 import { apiSources } from "@/services/apiSources";
 import "./ApiPanel.css";
 
 export default function ApiPanel({
   data,
+  company,
   patch,
   close,
   remove,
@@ -25,58 +27,7 @@ export default function ApiPanel({
   busy,
 }) {
   const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [error, setError] = useState("");
-  async function connect(event) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const name = fields.get("apiName").trim();
-    const url = fields.get("endpoint").trim();
-    if (!name) return setError("Enter a connection name.");
-    const id = "api_" + crypto.randomUUID().replaceAll("-", "");
-    const cell = {
-      id: crypto.randomUUID(),
-      type: "api_config",
-      status: "idle",
-      output: null,
-      source: JSON.stringify(
-        { url, execution: "server", method: "GET", headers: {}, params: {} },
-        null,
-        2,
-      ),
-    };
-    const notebook = {
-      id,
-      name,
-      type: "api",
-      cells: [cell],
-      connected: true,
-      outputSchema: [],
-      updatedAt: new Date().toISOString(),
-    };
-    const notebooks = { [id]: notebook };
-    const [item] = connectionList(notebooks);
-    if (!item.allowed)
-      return setError("Use an HTTPS URL without a username or password.");
-    setTesting(true);
-    setError("");
-    try {
-      await fetchConnection(item, notebooks, () => true);
-      NotebookStore.set(id, notebook);
-      setAdding(false);
-      setQuery("");
-      choose(item);
-    } catch (err) {
-      setError(
-        err.name === "QuotaExceededError"
-          ? "Device storage is full. Free some space and retry."
-          : err.message || "Could not connect to the extraction service.",
-      );
-    } finally {
-      setTesting(false);
-    }
-  }
+  const [editor, edit] = useState(null);
   const [browse, setBrowse] = useState(!data.source);
   const matches = (str) =>
     str.toLowerCase().includes(query.trim().toLowerCase());
@@ -93,6 +44,7 @@ export default function ApiPanel({
   function choose(item) {
     patch({
       source: "api",
+      apiMapping: null,
       apiTable: item.table || "",
       notebookId: item.notebookId || "",
       cellId: item.cellId || "",
@@ -105,6 +57,19 @@ export default function ApiPanel({
   }
   return (
     <aside className="cp-panel api-panel" aria-label="API settings">
+      {editor && (
+        <ApiStudio
+          company={company}
+          data={editor.existing ? data : {}}
+          draft={editor.draft}
+          close={() => edit(null)}
+          apply={(update) => {
+            patch(update);
+            setBrowse(false);
+            setQuery("");
+          }}
+        />
+      )}
       <header>
         {browse ? (
           <span className="cp-plug">
@@ -123,63 +88,18 @@ export default function ApiPanel({
               : current?.host || selected?.category || "Query Builder"}
           </p>
         </div>
-        <button disabled={testing} aria-label="Close settings" onClick={close}>
+        <button disabled={busy} aria-label="Close settings" onClick={close}>
           <X size={17} />
         </button>
       </header>
-      <fieldset
-        disabled={busy || testing}
-        key={String(browse)}
-        className="cp-content"
-      >
-        {adding ? (
-          <form className="cp-binding" onSubmit={connect}>
-            <h3>Add custom API</h3>
-            <p>
-              Newsconseen servers fetch public HTTPS JSON. The name and URL are
-              saved in Query Builder on this device. Leave secrets out of the
-              URL.
-            </p>
-            <label className="cp-label">
-              Connection name
-              <input
-                name="apiName"
-                required
-                autoFocus
-                placeholder="City weather"
-                maxLength={100}
-              />
-            </label>
-            <label className="cp-label">
-              Endpoint URL
-              <input
-                name="endpoint"
-                type="url"
-                required
-                placeholder="https://example.org/weather?city=Paris"
-              />
-            </label>
-            {error && (
-              <p className="cp-offline" role="alert">
-                {error}
-              </p>
-            )}
-            <button type="submit" className="cp-primary">
-              <Link2 size={15} />
-              {testing ? "Testing…" : "Test GET and save"}
-            </button>
-            <button type="button" onClick={() => setAdding(false)}>
-              Cancel
-            </button>
-          </form>
-        ) : browse ? (
+      <fieldset disabled={busy} key={String(browse)} className="cp-content">
+        {browse ? (
           <>
             <div className="cp-tools">
               <button
                 className="cp-primary api-add"
                 onClick={() => {
-                  setError("");
-                  setAdding(true);
+                  edit({});
                 }}
               >
                 <Plus size={16} /> Add custom API
@@ -195,6 +115,18 @@ export default function ApiPanel({
               </label>
             </div>
             <div className="cp-list">
+              {drafts(company)
+                .filter((d) => matches(d.form.name))
+                .map((d) => (
+                  <button
+                    key={d.id}
+                    className="api-choice"
+                    onClick={() => edit({ draft: d })}
+                  >
+                    <Link2 size={14} />
+                    Draft / {d.form.name}
+                  </button>
+                ))}
               <nav className="extract-tabs">
                 {["All", "Connected", "Built-in"].map((t) => (
                   <button
@@ -279,6 +211,20 @@ export default function ApiPanel({
           </>
         ) : (
           <div className="cp-binding">
+            {(selected || current?.allowed) && (
+              <>
+                <button
+                  className="cp-primary"
+                  onClick={() => edit({ existing: true })}
+                >
+                  <Globe size={15} />
+                  Configure &amp; explore
+                </button>
+                {data.apiMapping && (
+                  <p>{data.apiMapping.columns.length} selected columns</p>
+                )}
+              </>
+            )}
             {selected ? (
               <>
                 <p>{selected.provider}</p>
@@ -313,7 +259,7 @@ export default function ApiPanel({
               <p>
                 {current?.allowed
                   ? current.server
-                    ? "Server GET / Public JSON. The server reads this URL on each preview."
+                    ? "Server request / Public JSON. The server reads this URL on each preview."
                     : "Reads the current GET configuration from this device. Credentials stay out of the pipeline."
                   : "This connection is unavailable. Choose another API or reconnect in Query Builder."}
               </p>
@@ -331,11 +277,11 @@ export default function ApiPanel({
         )}
       </fieldset>
       <footer>
-        <button disabled={busy || testing} onClick={remove}>
+        <button disabled={busy} onClick={remove}>
           <Trash2 size={14} />
           Remove step
         </button>
-        {browse && !adding && data.source && (
+        {browse && data.source && (
           <button onClick={() => setBrowse(false)}>Keep current API</button>
         )}
       </footer>

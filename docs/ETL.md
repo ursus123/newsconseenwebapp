@@ -41,16 +41,26 @@ Select a Connector on the canvas to browse the same provider directory and forms
 
 ## API inputs
 
-In Pipeline Builder select Extract ? APIs. Connected API notebooks from Query Builder on this device appear first. Select an individual HTTPS GET cell and confirm the local request at preview time. The shared pipeline stores the notebook and cell identifiers, not the saved credentials or URL. Reconnect on another device if necessary.
+In Pipeline Builder select Extract > APIs. Connected API notebooks from Query Builder on this device appear first. Select an individual HTTPS GET cell and confirm the local request at preview time. The shared pipeline stores the notebook and cell identifiers, not the saved credentials or URL. Reconnect on another device if necessary.
 
 The built-in list uses Query Builder's existing API tables. Search by provider or topic, select a table, review its public parameters and preview the step. Parameters are stored with pipeline versions. Each API block uses its own parameters, even when two blocks call the same provider. Sources marked Via Railway depend on the Newsconseen API service. Provider access, browser cross-origin rules and rate limits can affect individual sources.
 
-## Server execution for new custom APIs
+## API workspace
 
-Extract > APIs > Add custom API stores a public GET connection with execution set to server. Testing and subsequent ETL previews post only the URL to /api/etl with the current Supabase session. Use public URLs only. Never include secrets in query strings. Older local connections and connections with custom headers keep browser execution. Built-in sources retain their existing adapters.
+Use Extract > APIs > Add custom API for a public request. On an existing step, choose Configure & explore. From a successful preview, Explore response opens the last result without another network request. The expand button switches to full screen.
 
-Deploy api/etl.py with the Vite site on Vercel. The function uses the same VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY as the frontend. It checks the user and company administrator profile before making requests. A standalone Vite preview does not serve the Python function.
+1. Enter a connection name, a public HTTPS URL and optional query parameters. The method defaults to GET. Use POST only for an endpoint you trust and inspect the JSON before confirming each send. A POST can change external data. No automatic POST redirects or retries are performed.
+2. Use public Accept, Accept-Language and supported non-sensitive X- headers. Never enter credentials or secrets in the URL, parameters, headers or body. Drafts and connections are stored unencrypted on the current browser profile. Save draft works before a request succeeds. Editing a saved request creates a separate connection so that existing steps are unaffected.
+3. Test connection. Diagnostics includes available HTTP status, timing, response size and selected response headers. The service HTTP code and the provider code can differ. Built-in adapters expose their result rows and elapsed time. Edit their parameters in the original settings panel. Legacy browser connections retain their local settings.
+4. In JSON explorer, use an object as one row or an array as multiple rows. All parents collects matching child arrays from each parent. This produces child rows only. In Table, select fields and edit their output names. Nested objects flatten automatically. The Rows control drills into array fields. Schema shows observed types and missing counts. Raw JSON shows the parsed response.
+5. Use in pipeline applies the mapping to this node. Run Preview this step again to check the result and Save version to keep the mapping. Only path and column metadata plus the custom connection reference are shared. The response stays in memory unless explicitly loaded into a destination.
 
-Only HTTPS on port 443 with public IPv4 resolution is supported. The handler pins a validated IP and checks TLS for the original hostname. It follows up to three same-host redirects. Cross-host redirects return an error showing the destination host. Provider requests never receive the app session. Responses must be JSON objects or arrays within 4.5 MB. Existing pipeline batch limits still apply.
+The browser displays up to 100 sample rows. Field detection scans up to 1,000 records and 250 fields at the selected path. Full execution retains the 1,000-row and 4.5 MB batch limits. Select a narrower path for larger responses. File downloads, multi-request pagination and authenticated provider credentials are outside this release.
 
-Run python -B -m unittest discover -s tests -p test_etl_api.py and node --test src/services/apiExtraction.test.js. For a live metadata preview use https://api.datacite.org/dois/10.7910/DVN/42MVDX. This returns a dataset description, not vote records.
+### Server operation
+
+Deploy api/etl.py alongside the Vite site on Vercel with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY. The function checks the current Supabase user and company administrator role. A standalone Vite preview does not run the Python function. The client sends the URL and public request settings to /api/etl. The provider receives no Supabase session. Request envelopes are limited to 16 KB.
+
+Only HTTPS on port 443 with public IPv4 resolution is supported. The handler pins the validated IP and checks TLS for the original hostname. It follows up to three same-host GET redirects and reports the destination host on blocked cross-host redirects. Responses must be JSON objects or arrays within 4.5 MB.
+
+Run python -B -m unittest discover -s tests -p test_etl_api.py and node --test src/services/apiExtraction.test.js src/services/apiMapping.test.js. For a live metadata preview use https://api.datacite.org/dois/10.7910/DVN/42MVDX and select data > attributes > titles. The title describes the dataset. Election result records require a separate file download.

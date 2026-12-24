@@ -1,3 +1,4 @@
+import ApiStudio from "@/components/pipelines/ApiStudio";
 import { parseExtractFile } from "@/services/extractFiles";
 import { readApi } from "@/services/apiSources";
 import PipelineBuilder from "@/components/pipelines/PipelineBuilder";
@@ -78,7 +79,7 @@ async function profile() {
   return p.company_id;
 }
 
-function Grid({ rows }) {
+function Grid({ rows, compact }) {
   const cols = [...new Set(rows.flatMap(Object.keys))];
   return (
     <div className="etl-scroll">
@@ -96,7 +97,11 @@ function Grid({ rows }) {
               {cols.map((k) => (
                 <td key={k}>
                   {typeof r[k] === "object"
-                    ? JSON.stringify(r[k])
+                    ? compact && r[k]
+                      ? Array.isArray(r[k])
+                        ? "Array (" + r[k].length + ")"
+                        : "Object (" + Object.keys(r[k]).length + " fields)"
+                      : JSON.stringify(r[k])
                     : String(r[k] ?? "")}
                 </td>
               ))}
@@ -239,11 +244,15 @@ function Workspace({ company, reports }) {
       setBusy(false);
     }
   }
+  const responses = React.useRef(new Map());
+  const [exploring, explore] = useState(false);
   async function read(key, id) {
     const sample = samples[id],
       file = files[id];
     if (key === "api")
-      return readApi(config.nodes.find((n) => n.id === id).data);
+      return readApi(config.nodes.find((n) => n.id === id).data, (result) =>
+        responses.current.set(id, result),
+      );
     if (key === "sample") return validateRows(sample?.rows);
     if (key === "file") {
       if (!file) throw Error("Choose a file or download a web source.");
@@ -304,6 +313,7 @@ function Workspace({ company, reports }) {
     );
   }
   async function run(stop) {
+    responses.current.clear();
     setPreview(null);
     setResults([]);
     const output = await executePipeline(config, {
@@ -645,7 +655,41 @@ function Workspace({ company, reports }) {
             {preview.rows.length} rows
           </h2>
           {preview.log && <pre>{preview.log}</pre>}
-          <Grid rows={preview.rows} />
+          {preview.kind === "api" && responses.current.has(preview.id) && (
+            <>
+              <button
+                disabled={busy}
+                onClick={() => explore(true)}
+                style={{
+                  background: "#076b60",
+                  color: "white",
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  marginBottom: 10,
+                }}
+              >
+                Explore response
+              </button>
+              {exploring && (
+                <ApiStudio
+                  company={company}
+                  data={config.nodes.find((n) => n.id === preview.id).data}
+                  existing={responses.current.get(preview.id)}
+                  close={() => explore(false)}
+                  apply={(values) =>
+                    update({
+                      nodes: config.nodes.map((n) =>
+                        n.id === preview.id
+                          ? { ...n, data: { ...n.data, ...values } }
+                          : n,
+                      ),
+                    })
+                  }
+                />
+              )}
+            </>
+          )}
+          <Grid rows={preview.rows} compact={preview.kind === "api"} />
         </section>
       )}
       {tab === "Monitoring" && (

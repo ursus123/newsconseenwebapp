@@ -61,3 +61,30 @@ class ExtractionTests(unittest.TestCase):
         result.length = etl.LIMIT+1
         with self.assertRaisesRegex(etl.Failure, "4.5 MB"):
             etl.extract("https://example.org")
+
+    @patch("api.etl.PinnedConnection")
+    def test_post(self, connection):
+        info = {}
+        result = Mock(status=201, length=None)
+        result.getheader.side_effect = lambda h: "application/json" if h == "Content-Type" else None
+        result.read1.side_effect = [b'{"data":[]}', b'']
+        connection.return_value.getresponse.return_value = result
+        etl.extract("https://example.org", "POST", {"X-Api-Version": "1"}, {"q": "ok"}, info)
+        call = connection.return_value.request.call_args
+        self.assertEqual(call.args[0], "POST")
+        self.assertEqual(call.kwargs["headers"]["X-Api-Version"], "1")
+        self.assertEqual(info["Status"], 201)
+        self.assertEqual(info["Content-Type"], "application/json")
+        result.status = 307
+        result.getheader.side_effect = lambda h: "/other" if h == "Location" else None
+        with self.assertRaisesRegex(etl.Failure, "POST redirects"):
+            etl.extract("https://example.org", "POST", {}, {})
+
+    def test_header_limits(self):
+        for key in ("X-API-Key", "X-Forwarded-Host", "Authorization", "Cookie", "Host"):
+            with self.assertRaises(etl.Failure):
+                etl.request_options("GET", {key: "value"}, None)
+        with self.assertRaises(etl.Failure):
+            etl.request_options("GET", {"Accept": "a\r\nb"}, None)
+        with self.assertRaises(etl.Failure):
+            etl.request_options("DELETE", {}, None)
