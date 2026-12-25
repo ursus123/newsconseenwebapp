@@ -519,3 +519,58 @@
 .api-studio .as-response > nav {
   flex-wrap: wrap;
 }
+
+.as-auth {
+  border: 1px solid #c8e4dd;
+  background: #f3fbf9;
+  border-radius: 10px;
+  padding: 4px 10px;
+}
+.as-auth button.as-auth-toggle {
+  width: 100%;
+  padding: 8px 0;
+  color: var(--teal);
+  gap: 6px;
+}
+.as-auth-toggle span {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 115px;
+}
+.as-auth-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.as-auth .as-auth-host {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--teal);
+  overflow-wrap: anywhere;
+}
+.as-auth select {
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+}
+.as-auth .as-key-fields {
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+}
+.as-auth button.as-revoke,
+.as-auth p[role="alert"] {
+  color: #a9302d;
+}
+.as-auth button.as-add-key {
+  background: white;
+  color: var(--teal);
+  border-color: #b9dad4;
+  margin-top: 6px;
+}
+.as-auth p[role="status"] {
+  color: var(--teal);
+  font-weight: 600;
+}

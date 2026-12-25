@@ -10,6 +10,7 @@ export function connectionList(notebooks) {
         let method = "Invalid",
           host = "",
           server = false,
+          secured = false,
           allowed = false;
         try {
           const config = JSON.parse(cell.source);
@@ -20,7 +21,9 @@ export function connectionList(notebooks) {
             config.execution === "server" &&
             (config.publicRequest === true ||
               !Object.keys(config.headers || {}).length);
+          secured = !!config.credentialId;
           allowed =
+            (!secured || server) &&
             (method === "GET" ||
               (server && config.publicRequest === true && method === "POST")) &&
             url.protocol === "https:" &&
@@ -36,6 +39,7 @@ export function connectionList(notebooks) {
           host,
           method,
           server,
+          secured,
           allowed,
         };
       });
@@ -48,6 +52,38 @@ async function tokenForRequest() {
   if (error || !data.session?.access_token)
     throw Error("Sign in to use server extraction.");
   return data.session.access_token;
+}
+export async function manageCredential(
+  url,
+  action,
+  fields = {},
+  getToken = tokenForRequest,
+) {
+  const provider = new URL(url);
+  if (
+    provider.protocol !== "https:" ||
+    provider.username ||
+    provider.password ||
+    provider.port ||
+    provider.hostname.includes("{")
+  )
+    throw Error("Enter a fixed HTTPS host on port 443.");
+  const response = await fetch("/api/etl", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + (await getToken()),
+    },
+    credentials: "omit",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(20000),
+    body: JSON.stringify({ ...fields, action, url: provider.origin }),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(result?.items))
+    throw Error(result?.error || "Could not access credentials. Try again.");
+  return result;
 }
 export async function fetchConnection(
   binding,
@@ -93,6 +129,13 @@ export async function executeRequest(
   label = "this API",
   options = {},
 ) {
+  if (
+    config.credentialId &&
+    (!server || config.execution !== "server" || privateSettings(config))
+  )
+    throw Error(
+      "Use a server connection without private URL parameters or headers for saved credentials.",
+    );
   if (config.pagination?.mode) {
     let approved = false;
     return paginate(
@@ -169,6 +212,7 @@ async function singleRequest(
         },
         body: JSON.stringify({
           url: url.href,
+          ...(config.credentialId ? { credentialId: config.credentialId } : {}),
           ...(format !== "json" ? { responseFormat: format } : {}),
           ...(method === "POST" ? { method, body: config.body } : {}),
           ...(Object.keys(config.headers || {}).length
@@ -195,6 +239,7 @@ async function singleRequest(
   const diagnostics = {
     method,
     host: url.hostname,
+    authentication: config.credentialId ? "Saved credential" : undefined,
     mode: server ? "Newsconseen server" : "Browser",
     status: server ? header("Status") : response.status,
     serviceStatus: server ? response.status : null,
@@ -256,8 +301,21 @@ async function singleRequest(
 export function privateSettings(config) {
   const sensitive =
     /token|auth|key|secret|signature|credential|passw|session|cookie|bearer|^sig$/i;
+  function privateBody(value) {
+    return (
+      value &&
+      typeof value === "object" &&
+      Object.entries(value).some(
+        ([key, v]) =>
+          /^(?:password|passwd|access[_-]?token|refresh[_-]?token|token|client[_-]?secret|secret|authorization|api[_-]?key|bearer|cookie)$/i.test(
+            key,
+          ) || privateBody(v),
+      )
+    );
+  }
   const url = new URL(config.url);
   return !!(
+    privateBody(config.body) ||
     url.username ||
     url.password ||
     url.hash ||

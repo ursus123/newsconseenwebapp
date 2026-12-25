@@ -1,4 +1,5 @@
 """Authenticated, bounded public JSON and spreadsheet reads for the ETL canvas."""
+import base64
 import http.client
 import ipaddress
 import json
@@ -9,7 +10,7 @@ import ssl
 import time
 from email.message import Message
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlsplit, urljoin, urlencode
+from urllib.parse import urlsplit, urljoin, urlencode, parse_qsl, quote_plus, quote
 
 LIMIT = 4_500_000
 
@@ -132,7 +133,129 @@ def file_response(body, info, url, disposition, requested):
     return bytes(body)
 
 
-def extract(url, method="GET", fields=None, body=None, info=None, response_format="json"):
+
+def vault(token, operation, host, item):
+    gateway = os.environ.get("ETL_VAULT_GATEWAY", "").strip()
+    if len(gateway) < 40:
+        raise Failure(503, "Credential storage is unavailable. Contact an administrator.")
+    conn = http.client.HTTPSConnection(urlsplit(os.environ["VITE_SUPABASE_URL"]).hostname, timeout=8)
+    try:
+        conn.request("POST", "/rest/v1/rpc/etl_credentials", body=json.dumps({
+            "gateway_key": gateway, "operation": operation, "provider_host": host, "item": item
+        }).encode(), headers={"Authorization": token, "apikey": os.environ["VITE_SUPABASE_ANON_KEY"],
+                              "Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status == 409:
+            raise Failure(409, "Choose a different credential name for this provider.")
+        if response.status != 200:
+            raise Failure(403, "Credential unavailable. Check the provider, account and credential settings.")
+        return json.loads(response.read(524288))
+    finally:
+        conn.close()
+
+
+def credential_item(data):
+    action = data["action"]
+    if action not in ("list", "create", "rotate", "revoke"):
+        raise Failure(400, "Unknown credential action.")
+    item = {}
+    if action in ("rotate", "revoke"):
+        item["id"] = credential_id(data.get("id"))
+    if action in ("create", "rotate"):
+        method, value = data.get("method"), data.get("value")
+        if method not in ("bearer", "header", "query", "basic"):
+            raise Failure(400, "Choose an authentication type.")
+        if not isinstance(value, str) or not re.fullmatch(r"[ -~]{1,4096}", value) or not value.strip():
+            raise Failure(400, "Enter a credential without control characters.")
+        if method == "basic":
+            username = data.get("username")
+            if not isinstance(username, str) or not re.fullmatch(r"[ -~]{1,256}", username) or ":" in str(username):
+                raise Failure(400, "Enter a username without a colon or control characters.")
+            value = base64.b64encode((username + ":" + value).encode()).decode()
+        elif value != value.strip() or (method == "bearer" and " " in value):
+            raise Failure(400, "Enter just the key or token without a prefix or surrounding spaces.")
+        item.update(method=method, value=value)
+        if action == "create":
+            name = data.get("label")
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or value in name:
+                raise Failure(400, "Give this credential a short, non-sensitive name.")
+            item["label"] = name.strip()
+            if method in ("header", "query"):
+                field = data.get("field")
+                if not isinstance(field, str) or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_.-]{0,63}", field):
+                    raise Failure(400, "Enter the provider's API key field name.")
+                if method == "header" and (not re.fullmatch(
+                        r"x-[a-z0-9-]+|api-?key|ocp-apim-subscription-key", field.lower())
+                        or re.search("proxy|forward|host|real-ip|rewrite|original|method|override|internal|vercel", field.lower())):
+                    raise Failure(400, "Use an API key header such as X-API-Key.")
+                item["field"] = field
+    return item
+
+
+def credential_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value):
+        raise Failure(400, "Choose a saved credential.")
+    return value
+
+
+def apply_auth(path, headers, credential):
+    method, value = credential["method"], credential["value"]
+    field = credential.get("field")
+    if method == "query":
+        if any(k.lower() == field.lower() for k, _ in parse_qsl(urlsplit(path).query, keep_blank_values=True)):
+            raise Failure(400, "Remove the API key parameter from the public request.")
+        return path + ("&" if "?" in path else "?") + urlencode({field: value})
+    if method == "header":
+        if field.lower() in {key.lower() for key in headers}:
+            raise Failure(400, "Remove the API key header from the public request.")
+        headers[field] = value
+    elif method in ("basic", "bearer"):
+        headers["Authorization"] = method.title() + " " + value
+    else:
+        raise Failure(400, "Unsupported credential.")
+    return path
+
+
+def dispatch(data, token, info):
+    if not isinstance(data, dict) or "url" not in data:
+        raise Failure(400, "Provide a URL and supported request options.")
+    host, _ = target(data["url"])
+    if "action" in data:
+        item = credential_item(data)
+        result = vault(token, data["action"], host, item)
+        # Never forward a raw RPC response, including on error.
+        entries = [{k: row.get(k) for k in ("id", "label", "method", "field", "updatedAt")}
+                   for row in result["items"]]
+        return json.dumps({"id": result.get("id"), "items": entries}).encode()
+    if set(data) - {"url", "method", "headers", "body", "responseFormat", "credentialId"}:
+        raise Failure(400, "Provide a URL and supported request options.")
+    auth = None
+    if "credentialId" in data:
+        auth = vault(token, "use", host, {"id": credential_id(data["credentialId"])})
+    try:
+        payload = extract(data["url"], data.get("method", "GET"), data.get("headers"),
+                          data.get("body"), info, data.get("responseFormat", "json"), auth)
+    finally:
+        if auth:
+            # Provider-supplied diagnostics can echo request credentials.
+            mime = info.get("Content-Type", "").split(";")[0].lower()
+            for key in list(info):
+                if key not in ("Status", "Redirects", "Attachment"):
+                    del info[key]
+            if mime in ("application/json", "text/csv", "text/tab-separated-values", "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"):
+                info["Content-Type"] = mime
+    if auth:
+        secret = auth["value"]
+        markers = [secret, quote_plus(secret), quote(secret, safe=""), json.dumps(secret)[1:-1]]
+        if auth["method"] == "basic":
+            markers.append(base64.b64decode(secret).decode().split(":", 1)[1])
+        if any(marker.encode() in payload for marker in markers):
+            raise Failure(502, "Provider response contains credential data and was withheld.")
+    return payload
+
+
+def extract(url, method="GET", fields=None, body=None, info=None, response_format="json", auth=None):
     headers, content = request_options(method, {} if fields is None else fields, body)
     if response_format not in ("json","auto","csv","tsv","excel"):
         raise Failure(400, "Choose a supported response format.")
@@ -146,6 +269,8 @@ def extract(url, method="GET", fields=None, body=None, info=None, response_forma
         host, path = target(url)
         if host != origin:
             raise Failure(502, f"HTTP {status} redirect to {host} blocked. Check provider availability or supply its direct API URL.")
+        if auth:
+            path = apply_auth(path, headers, auth)
         conn = PinnedConnection(host, timeout=6)
         try:
             conn.request(method, path, body=content, headers=headers)
@@ -158,10 +283,14 @@ def extract(url, method="GET", fields=None, body=None, info=None, response_forma
                 if isinstance(field, str) and re.fullmatch(r"[ -~]{1,256}", field):
                     info[key] = field
             if status in (301, 302, 303, 307, 308) and result.getheader("Location"):
+                if auth:
+                    raise Failure(502, "Authenticated requests require a direct endpoint. Redirect blocked.")
                 if method != "GET":
                     raise Failure(502, f"HTTP {status}. POST redirects require a direct endpoint.")
                 url = urljoin(url, result.getheader("Location"))
                 continue
+            if auth and status in (401, 403):
+                raise Failure(502, f"Provider returned HTTP {status}. Check the credential and its permissions.")
             if not 200 <= status < 300:
                 raise Failure(502, f"Provider returned HTTP {status}. Check the endpoint or retry later.")
             if result.length is not None and result.length > LIMIT:
@@ -205,11 +334,10 @@ class handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 16384:
                 raise Failure(413, "Check request size.")
-            authenticate(self.headers.get("Authorization", ""))
+            token = self.headers.get("Authorization", "")
+            authenticate(token)
             data = json.loads(self.rfile.read(length))
-            if not isinstance(data, dict) or "url" not in data or set(data) - {"url","method","headers","body","responseFormat"}:
-                raise Failure(400, "Provide a URL and supported request options.")
-            payload, code = extract(data["url"], data.get("method", "GET"), data.get("headers"), data.get("body"), info, data.get("responseFormat","json")), 200
+            payload, code = dispatch(data, token, info), 200
         except Exception as exc:
             code, message = 502, "Could not reach the API service."
             if isinstance(exc, Failure):

@@ -108,3 +108,83 @@ class ExtractionTests(unittest.TestCase):
                 etl.file_response(content, {}, "https://example.org/x", None, "csv")
         with self.assertRaises(etl.Failure):
             etl.extract("https://example.org",response_format="unknown")
+
+
+class CredentialTests(unittest.TestCase):
+    ref = "0ca2609e-24e7-4f42-81b0-48c5b17eeed6"
+    request = {"url": "https://example.org/v1?a=1", "credentialId": ref}
+
+    def test_validation(self):
+        for bad in ({"action": "use"}, {"action": "revoke", "id": "a"},
+                    {"method": "bearer", "value": "Bearer abc"},
+                    {"method": "basic", "username": "extra:separator"},
+                    {"method": "header", "field": "X-Forwarded-Host"},
+                    {"method": "header", "field": "Cookie"},
+                    {"method": "header", "field": "X-API-Key", "value": "abc\ninvalid"}):
+            with self.subTest(bad=bad), self.assertRaises(etl.Failure):
+                etl.credential_item({"action": "create", "label": "sample", "value": "sample-key", **bad})
+
+    @patch("api.etl.vault")
+    def test_no_read_action_or_confidential_fields_returned(self, vault):
+        vault.return_value = {"id": self.ref, "items": [{"id": self.ref, "value": "private"}]}
+        result = etl.dispatch({"action": "list", "url": "https://example.org"}, "account", {})
+        self.assertNotIn(b"private", result)
+        with self.assertRaises(etl.Failure):
+            etl.dispatch({"action": "use", **self.request}, "account", {})
+        vault.assert_called_once_with("account", "list", "example.org", {})
+
+    @patch("api.etl.PinnedConnection")
+    @patch("api.etl.vault")
+    def test_provider_only_receives_selected_auth(self, vault, connection):
+        for method, field, key, expected in (
+            ("bearer", None, "Authorization", "Bearer test-key"),
+            ("basic", None, "Authorization", "Basic dXNlcjp0ZXN0LWtleQ=="),
+            ("header", "X-Dataverse-key", "X-Dataverse-key", "test-key"),
+            ("query", "api_key", None, "/v1?a=1&api_key=test-key%2B%26"),
+        ):
+            with self.subTest(method=method):
+                vault.return_value = etl.credential_item({"action": "create", "method": method,
+                    "label": "Sample", "username": "user", "field": field,
+                    "value": "test-key" if key else "test-key+&"})
+                response = Mock(status=200, length=None)
+                response.getheader.return_value = "test-key"
+                response.read1.side_effect = [b'{"items":[1]}', b'']
+                connection.return_value.getresponse.return_value = response
+                info = {}
+                self.assertEqual(etl.dispatch(self.request, "session-token", info), b'{"items":[1]}')
+                vault.assert_called_with("session-token", "use", "example.org", {"id": self.ref})
+                sent = connection.return_value.request.call_args
+                self.assertNotIn("session-token", str(sent))
+                self.assertNotIn("test-key", str(info))
+                self.assertEqual(sent.kwargs["headers"][key] if key else sent.args[1], expected)
+
+    @patch("api.etl.PinnedConnection")
+    @patch("api.etl.vault")
+    def test_rejected_auth_never_falls_back(self, vault, connection):
+        vault.side_effect = etl.Failure(403, "Unavailable")
+        with self.assertRaises(etl.Failure):
+            etl.dispatch(self.request, "session", {})
+        connection.assert_not_called()
+
+    @patch("api.etl.PinnedConnection")
+    @patch("api.etl.vault")
+    def test_no_redirect_or_echo(self, vault, connection):
+        vault.return_value = {"method": "bearer", "value": "secret-token"}
+        response = Mock(status=302, length=None)
+        response.getheader.return_value = "/other"
+        connection.return_value.getresponse.return_value = response
+        with self.assertRaisesRegex(etl.Failure, "Redirect blocked"):
+            etl.dispatch(self.request, "session", {})
+        self.assertEqual(connection.call_count, 1)
+        response.status = 200
+        response.read1.side_effect = [b'{"reflected":"Bearer secret-token"}', b'']
+        with self.assertRaisesRegex(etl.Failure, "withheld"):
+            etl.dispatch(self.request, "session", {})
+        response.status = 401
+        with self.assertRaisesRegex(etl.Failure, "401"):
+            etl.dispatch(self.request, "session", {})
+
+    @patch.dict("os.environ", ETL_VAULT_GATEWAY="")
+    def test_fail_closed_if_unconfigured(self):
+        with self.assertRaisesRegex(etl.Failure, "unavailable"):
+            etl.dispatch(self.request, "session", {})

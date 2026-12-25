@@ -159,6 +159,7 @@ export default function NotebookModal({ initialType = "api", editNotebook = null
     try {
       if (cell.type === "api_config") {
         const config = JSON.parse(cell.source);
+        if (config.credentialId) throw Error("Run this authenticated connection in ETL Pipeline Builder.");
         const fetchOpts = { method: config.method || "GET", headers: config.headers || {} };
         if (config.body && config.method !== "GET") fetchOpts.body = JSON.stringify(config.body);
         const urlWithParams = config.params && Object.keys(config.params).length
@@ -220,6 +221,7 @@ export default function NotebookModal({ initialType = "api", editNotebook = null
     for (const cell of apiCells) {
       try {
         const config = JSON.parse(cell.source);
+        if (config.credentialId) throw Error("Run this authenticated connection in ETL Pipeline Builder.");
         const fetchOpts = { method: config.method || "GET", headers: config.headers || {} };
         if (config.body && config.method !== "GET") fetchOpts.body = JSON.stringify(config.body);
         const urlWithParams = config.params && Object.keys(config.params).length

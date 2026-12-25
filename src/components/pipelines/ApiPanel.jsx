@@ -167,7 +167,7 @@ export default function ApiPanel({
                     <span>
                       {c.label}
                       <small>
-                        {c.method} · {c.host}{" "}
+                        {c.method} · {c.host} {c.secured && " / Credential"}
                         {!c.allowed && " · Requires HTTPS GET"}
                       </small>
                     </span>
@@ -244,6 +244,7 @@ export default function ApiPanel({
                 {current.method} /{" "}
                 {current.server ? "Newsconseen server" : "Browser"} /{" "}
                 {current.host}
+                {current.secured && " / Saved credential"}
               </p>
             )}
             {selected ? (

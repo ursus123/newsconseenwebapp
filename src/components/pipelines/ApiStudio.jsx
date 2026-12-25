@@ -16,6 +16,7 @@ import {
   Save,
 } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
+import ApiCredentials, { credentialOrigin } from "./ApiCredentials";
 import PaginationSettings from "./PaginationSettings";
 import { MAX_ROWS } from "@/services/etlLimits";
 import ChainInput from "./ChainInput";
@@ -89,6 +90,7 @@ function initial(data) {
     name: data.caption || "",
     responseFormat: config.responseFormat || (cell ? "json" : "auto"),
     fileOptions: config.fileOptions || {},
+    credentialId: config.credentialId,
     pagination: config.pagination,
     method: (config.method || "GET").toUpperCase(),
     execution:
@@ -234,6 +236,8 @@ export default function ApiStudio({
   const [draftId] = useState(() => draft?.id || crypto.randomUUID());
   const [result, setResult] = useState(existing);
   const activeTest = useRef(null);
+  const [editingCredential, setEditingCredential] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [progress, setProgress] = useState(null);
   const [busy, loading] = useState(false);
   const [error, fail] = useState("");
@@ -292,6 +296,14 @@ export default function ApiStudio({
     return () => dialog.close();
   }, []);
   function edit(changes) {
+    if (
+      Object.hasOwn(changes, "url") &&
+      form.credentialId &&
+      credentialOrigin(changes.url) !== credentialOrigin(form.url)
+    ) {
+      changes.credentialId = undefined;
+    }
+    if (changes.credentialId) changes.execution = "server";
     if (Object.hasOwn(changes, "url") || Object.hasOwn(changes, "method")) {
       select(null);
       search("");
@@ -323,7 +335,13 @@ export default function ApiStudio({
     }
     setForm({ ...form, ...changes });
     setResult(null);
-    notify("");
+    notify(
+      form.credentialId &&
+        Object.hasOwn(changes, "url") &&
+        Object.hasOwn(changes, "credentialId")
+        ? "Provider changed. Select a credential for this host if required."
+        : "",
+    );
     fail("");
     showRaw(false);
   }
@@ -334,11 +352,14 @@ export default function ApiStudio({
       privateSettings({
         url: form.url.includes("{{") ? form.url.trim() : url.href,
         params: pairs(form.params, "Parameter"),
+        body: form.method === "POST" ? JSON.parse(form.body) : undefined,
         headers: pairs(form.headers, "Header"),
         publicRequest: true,
       })
     )
-      throw Error("Remove private settings and URL fragments before testing.");
+      throw Error(
+        "Remove private fields and URL fragments. Use Authentication for credentials.",
+      );
     if (url.protocol !== "https:" || url.password || url.username)
       throw Error("Enter a public HTTPS endpoint without credentials.");
     const headers = pairs(form.headers, "Header");
@@ -357,6 +378,7 @@ export default function ApiStudio({
       method: form.method,
       responseFormat: form.responseFormat || "json",
       fileOptions: form.fileOptions || {},
+      credentialId: form.credentialId || undefined,
       pagination: form.pagination?.mode ? form.pagination : undefined,
       params: pairs(form.params, "Parameter"),
       headers,
@@ -489,8 +511,18 @@ export default function ApiStudio({
   function saveDraft() {
     try {
       if (!form.name.trim()) throw Error("Name this draft first.");
-      if (form.headers.some(([k]) => /auth|token|secret|key|cookie/i.test(k)))
-        throw Error("Remove credential headers before saving.");
+      if (
+        privateSettings({
+          url: form.url.trim() || "https://example.org",
+          body: form.body?.trim() ? JSON.parse(form.body) : undefined,
+          params: pairs(form.params, "Parameter"),
+          headers: pairs(form.headers, "Header"),
+          publicRequest: true,
+        })
+      )
+        throw Error(
+          "Remove private fields before saving. Use Authentication for credentials.",
+        );
       const list = drafts(company).filter((d) => d.id !== draftId);
       localStorage.setItem(
         draftKey + company,
@@ -570,7 +602,7 @@ export default function ApiStudio({
       aria-label="API workspace"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (!busy && !managing) close();
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
@@ -590,7 +622,7 @@ export default function ApiStudio({
         </button>
         <button
           aria-label="Close API workspace"
-          disabled={busy}
+          disabled={busy || managing}
           onClick={close}
         >
           <X size={19} />
@@ -616,7 +648,7 @@ export default function ApiStudio({
                   <select
                     className="as-execution"
                     value={execution}
-                    disabled={form.method === "POST"}
+                    disabled={form.method === "POST" || !!form.credentialId}
                     onChange={(e) => edit({ execution: e.target.value })}
                   >
                     <option value="browser">Browser</option>
@@ -634,11 +666,21 @@ export default function ApiStudio({
                   Endpoint URL
                   <textarea
                     rows={3}
+                    disabled={managing || editingCredential}
                     value={form.url}
                     placeholder="https://example.org/results"
                     onChange={(e) => edit({ url: e.target.value })}
                   />
                 </label>
+                <ApiCredentials
+                  key={credentialOrigin(form.url)}
+                  origin={credentialOrigin(form.url)}
+                  id={form.credentialId}
+                  change={(credentialId) => edit({ credentialId })}
+                  managing={managing}
+                  onManaging={setManaging}
+                  onEditing={setEditingCredential}
+                />
                 <label>
                   Response format
                   <select
@@ -684,7 +726,11 @@ export default function ApiStudio({
                     <option>GET</option>
                     <option disabled={execution === "browser"}>POST</option>
                   </select>
-                  <button className="as-primary" onClick={test}>
+                  <button
+                    className="as-primary"
+                    disabled={managing || editingCredential}
+                    onClick={test}
+                  >
                     <Play size={14} />
                     {busy ? "Testing..." : "Test connection"}
                   </button>
@@ -742,14 +788,18 @@ export default function ApiStudio({
                   />
                 )}
                 <p>
-                  Use public values only.{" "}
+                  Keep secrets out of the URL, headers and body.{" "}
                   {execution === "browser"
                     ? "Browser requests require provider permission."
                     : "POST requires the server and confirmation."}{" "}
                   Drafts and connections stay on this device. Editing a saved
                   request creates a new connection.
                 </p>
-                <button className="as-save" onClick={saveDraft}>
+                <button
+                  className="as-save"
+                  disabled={managing || editingCredential}
+                  onClick={saveDraft}
+                >
                   <Save size={14} />
                   Save draft
                 </button>
@@ -782,7 +832,11 @@ export default function ApiStudio({
                     ? "This connection uses local Query Builder settings."
                     : "Edit built-in parameters in the step settings."}
                 </p>
-                <button className="as-primary" onClick={test}>
+                <button
+                  className="as-primary"
+                  disabled={managing || editingCredential}
+                  onClick={test}
+                >
                   {busy ? "Testing..." : "Test connection"}
                 </button>
               </>
@@ -792,7 +846,10 @@ export default function ApiStudio({
         )}
         <section className="as-response">
           <div className="as-row">
-            <button onClick={() => collapse(!collapsed)}>
+            <button
+              disabled={managing || editingCredential}
+              onClick={() => collapse(!collapsed)}
+            >
               {collapsed ? "Show request" : "Hide request"}
             </button>
             <strong>Response</strong>
@@ -984,6 +1041,7 @@ export default function ApiStudio({
                   "Server (ms)": info?.serverTime,
                   "Pages received": info?.pages,
                   "Records received": info?.recordCount,
+                  Authentication: info?.authentication,
                   "Response bytes": info?.bytes,
                   Redirects: info?.redirects,
                   "Content-Type": info?.contentType,
@@ -1169,6 +1227,8 @@ export default function ApiStudio({
           onClick={commit}
           disabled={
             busy ||
+            editingCredential ||
+            managing ||
             !!pending ||
             !!fileIssue ||
             !payload ||

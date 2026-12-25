@@ -121,3 +121,77 @@ test("server GET sends only the URL with admin authorization and propagates erro
   );
   await assert.rejects(run(), /HTTP 503/);
 });
+
+test("saved credentials use the server for each page and never fall back to browser GET", async (t) => {
+  const credentialId = "06cf1a13-0011-4ff7-abb4-ff07eef02408";
+  const secured = {
+    url: "https://example.org/list",
+    execution: "server",
+    credentialId,
+    publicRequest: true,
+    pagination: { mode: "page", size: 2, stopShort: true },
+  };
+  const saved = {
+    n: {
+      id: "n",
+      type: "api",
+      connected: true,
+      cells: [{ type: "api_config", id: "c", source: JSON.stringify(secured) }],
+    },
+  };
+  const [binding] = connectionList(saved);
+  assert.equal(binding.secured, true);
+  assert.ok(!JSON.stringify(binding).includes(credentialId));
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/etl");
+    const data = JSON.parse(init.body);
+    assert.equal(data.credentialId, credentialId);
+    assert.equal(data.headers, undefined);
+    assert.ok(!data.url.includes(credentialId));
+    calls++;
+    return Response.json({
+      items: calls === 1 ? [{ id: 1 }, { id: 2 }] : [{ id: 3 }],
+    });
+  });
+  const run = () =>
+    fetchConnection(
+      binding,
+      saved,
+      () => true,
+      async () => "session",
+    );
+  assert.equal((await run()).length, 3);
+  assert.equal(calls, 2);
+  saved.n.cells[0].source = JSON.stringify({
+    ...secured,
+    execution: "browser",
+  });
+  await assert.rejects(run(), /Reconnect/);
+  assert.equal(calls, 2);
+});
+
+test("credential management sends only the HTTPS origin and never follows redirects", async (t) => {
+  const { manageCredential } = await import("./apiExtraction.js");
+  const mock = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/etl");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    assert.deepEqual(JSON.parse(init.body), {
+      action: "list",
+      url: "https://provider.org",
+    });
+    return Response.json({ items: [] });
+  });
+  await manageCredential(
+    "https://provider.org/files?id=123",
+    "list",
+    {},
+    async () => "session",
+  );
+  await assert.rejects(
+    manageCredential("http://provider.org", "list"),
+    /HTTPS/,
+  );
+  assert.equal(mock.mock.callCount(), 1);
+});
