@@ -154,7 +154,16 @@ export async function importFile(file, settings = {}) {
     rows.length > MAX_ROWS || (!settings.last && range.e.r + 1 > last);
   return {
     data: rows,
-    file: { ...file, sheets, selected, headings, overflow },
+    file: {
+      ...file,
+      sheets,
+      selected,
+      headings,
+      overflow,
+      headerRow: header,
+      firstRow: first,
+      lastRow: end,
+    },
   };
 }
 

@@ -239,6 +239,7 @@ async function singleRequest(
   const diagnostics = {
     method,
     host: url.hostname,
+    receivedAt: new Date().toISOString(),
     authentication: config.credentialId ? "Saved credential" : undefined,
     mode: server ? "Newsconseen server" : "Browser",
     status: server ? header("Status") : response.status,

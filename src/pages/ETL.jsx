@@ -1,5 +1,14 @@
 import { snapshotInsert, readSnapshot, readTable } from "@/services/etlBatches";
 import { MAX_BYTES, BATCH_ROWS } from "@/services/etlLimits";
+import Lineage from "@/components/pipelines/Lineage";
+import {
+  apiEvidence,
+  fileEvidence,
+  snapshotEvidence,
+  savedEvidence,
+  traceStep,
+  createRun,
+} from "@/services/etlProvenance";
 import DataPreview from "@/components/pipelines/DataPreview";
 import { mapSeries } from "@/services/apiChain";
 import ApiStudio from "@/components/pipelines/ApiStudio";
@@ -251,12 +260,40 @@ function Workspace({ company, reports }) {
     showRaw(null);
     setResults([mapped]);
     setPreview(mapped);
+    const data = {
+      ...config.nodes.find((n) => n.id === id)?.data,
+      ...values,
+      kind: "api",
+    };
+    const run = { ...createRun(config.name), sample: true };
+    traceStep({
+      run,
+      id,
+      data,
+      rows,
+      startedAt: run.startedAt,
+      reads: [
+        {
+          sources: apiEvidence(response, data),
+          readAt: run.startedAt,
+          rows: rows.length,
+        },
+      ],
+    })
+      .then((provenance) => {
+        const complete = { ...mapped, provenance };
+        setPreview((previous) => (previous === mapped ? complete : previous));
+        setResults((previous) =>
+          previous.map((r) => (r === mapped ? complete : r)),
+        );
+      })
+      .catch(() => setMessage("Run a step preview to capture lineage."));
   }
   const [progress, setProgress] = useState(null);
   const runController = React.useRef(null);
   React.useEffect(() => () => runController.current?.abort(), []);
   const [exploring, explore] = useState(false);
-  async function read(key, id, input, cache = responses.current) {
+  async function read(key, id, input, cache, capture) {
     const sample = samples[id],
       file = files[id];
     if (key === "api") {
@@ -264,7 +301,13 @@ function Workspace({ company, reports }) {
       try {
         return await readApi(
           config.nodes.find((n) => n.id === id).data,
-          (result) => cache.set(id, result),
+          (result) => {
+            cache.set(id, result);
+            apiEvidence(
+              result,
+              config.nodes.find((n) => n.id === id).data,
+            ).forEach(capture);
+          },
           input,
           controller
             ? { signal: controller.signal, onProgress: setProgress }
@@ -274,16 +317,27 @@ function Workspace({ company, reports }) {
         if (controller) setProgress(null);
       }
     }
-    if (key === "sample") return validateRows(sample?.rows);
+    if (key === "sample") {
+      capture({
+        type: "Connector sample",
+        name: sample?.name
+          ?.replace(/https?:\/\/[^\s]+/gi, "[URL omitted]")
+          .slice(0, 180),
+      });
+      return validateRows(sample?.rows);
+    }
     if (key === "file") {
       if (!file) throw Error("Choose a file or download a web source.");
-      return parseExtractFile(
-        file,
-        config.nodes.find((n) => n.id === id)?.data.sheet,
-      );
+      const sheet = config.nodes.find((n) => n.id === id)?.data.sheet;
+      capture(await fileEvidence(file, sheet));
+      return parseExtractFile(file, sheet);
     }
-    if (!Object.hasOwn(sources, key))
-      return validateRows((await asset(key)).records);
+    if (!Object.hasOwn(sources, key)) {
+      const source = await asset(key);
+      capture(snapshotEvidence(source));
+      return validateRows(source.records);
+    }
+    capture({ type: "Workspace table", name: key });
     return readTable((start, end) =>
       supabase
         .from(key)
@@ -347,7 +401,7 @@ function Workspace({ company, reports }) {
   }
   function evaluate(stop, cache) {
     return executePipeline(config, {
-      read: (key, id, input) => read(key, id, input, cache),
+      read: (key, id, input, capture) => read(key, id, input, cache, capture),
       notebook: runNotebook,
       stop,
       resolveNotebook: (id) =>
@@ -394,6 +448,10 @@ function Workspace({ company, reports }) {
     )
       throw Error("Choose a reviewed output and enter a name.");
     const lineage = describe(preview?.id);
+    const provenance = preview?.provenance;
+    if (kind !== "pipeline" && !provenance)
+      throw Error("Run a preview to capture lineage before loading.");
+    let receipt;
     if (!config.name.trim()) throw Error("Enter a name.");
     if ((await profile()) !== company)
       throw Error("Company changed. Reopen ETL.");
@@ -410,43 +468,93 @@ function Workspace({ company, reports }) {
         )
       )
         return;
-      await checked(
+      const savedId = await checked(
         supabase.rpc("etl_update_products", {
+          provenance,
           tenant: String(company),
           edits: preview.rows,
           pipeline_name: outputName,
           lineage,
         }),
       );
+      receipt = {
+        snapshotId: savedId,
+        name: outputName,
+        kind: "run",
+        batches: 1,
+      };
     } else {
-      await checked(
-        supabase.from("etl_assets").insert(
-          snapshotInsert({
-            company_id: company,
-            kind,
-            name: kind === "pipeline" ? config.name : outputName,
-            source: kind === "pipeline" ? describe() : lineage,
-            definition: serializePipeline(config),
-            records: kind === "pipeline" ? [] : preview.rows,
-          }),
-        ),
+      const insert = snapshotInsert({
+        company_id: company,
+        kind,
+        name: kind === "pipeline" ? config.name : outputName,
+        source: kind === "pipeline" ? describe() : lineage,
+        definition:
+          kind === "pipeline"
+            ? serializePipeline(config)
+            : { ...serializePipeline(config), provenance },
+        records: kind === "pipeline" ? [] : preview.rows,
+      });
+      const saved = await checked(
+        supabase
+          .from("etl_assets")
+          .insert(insert)
+          .select("id,created_at,author"),
       );
+      if (kind !== "pipeline") {
+        const root = Array.isArray(insert)
+          ? saved.find((row) => row.id === insert[0].id)
+          : saved[0];
+        receipt = {
+          snapshotId: root.id,
+          name: outputName,
+          kind,
+          savedAt: root.created_at,
+          author: root.author,
+          batches: saved.length,
+        };
+      }
     }
     if (kind !== "pipeline") {
-      const done = { ...preview, loaded: true };
+      const done = { ...preview, loaded: true, receipt };
       setResults((old) => old.map((r) => (r.id === done.id ? done : r)));
       setPreview(done);
     } else setLegacyReview(false);
     setMessage(labels[kind] + " saved. See Monitoring for history.");
     await catalog.refetch();
   }
-  async function open(id) {
+  async function loadParent(id) {
+    const item = await checked(
+      supabase
+        .from("etl_assets")
+        .select(
+          "id,name,kind,author,created_at,provenance:definition->provenance,batchIds:definition->batchIds",
+        )
+        .eq("company_id", company)
+        .eq("id", id)
+        .single(),
+    );
+    return savedEvidence({
+      ...item,
+      definition: { provenance: item.provenance, batchIds: item.batchIds },
+    });
+  }
+  async function open(id, expandLineage = false) {
     const item = await asset(id);
     if (item.kind === "pipeline") {
       navigate("Builder");
       setConfig(restorePipeline(item.definition));
       resetInputs();
-    } else setPreview({ rows: item.records, title: item.name });
+    } else {
+      const { provenance, ...receipt } = savedEvidence(item);
+      setPreview({
+        rows: item.records,
+        title: item.name,
+        provenance,
+        receipt,
+        expandLineage,
+      });
+    }
   }
   return (
     <>
@@ -640,6 +748,14 @@ function Workspace({ company, reports }) {
                   </span>
                   <span>{a.source}</span>
                   <time>{new Date(a.created_at).toLocaleString()}</time>
+                  {a.kind !== "pipeline" && (
+                    <button
+                      disabled={busy}
+                      onClick={() => action(() => open(a.id, true))}
+                    >
+                      View lineage
+                    </button>
+                  )}
                   {!reports && datasets.includes(a) && (
                     <button
                       disabled={busy}
@@ -711,6 +827,18 @@ function Workspace({ company, reports }) {
             {preview.title || preview.count + " input rows"} ·{" "}
             {preview.rows.length} rows
           </h2>
+          {(preview.provenance || preview.receipt) && (
+            <Lineage
+              key={[
+                preview.provenance?.runId,
+                preview.id,
+                preview.receipt?.snapshotId,
+                preview.expandLineage,
+              ].join("/")}
+              preview={preview}
+              loadParent={loadParent}
+            />
+          )}
           {preview.log && <pre>{preview.log}</pre>}
 
           {isApi && (

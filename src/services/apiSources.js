@@ -104,6 +104,7 @@ export async function readApi(data, capture, input, options) {
         data: rows,
         diagnostics: {
           mode: "Built-in adapter",
+          receivedAt: new Date().toISOString(),
           elapsed: Math.round(performance.now() - started),
         },
       };

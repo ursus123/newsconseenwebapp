@@ -1,3 +1,4 @@
+import { markDownload } from "@/services/etlProvenance";
 import { MAX_BYTES, MAX_ROWS } from "@/services/etlLimits";
 import React, { useState } from "react";
 import { publicUrl } from "@/services/extractFiles";
@@ -9,7 +10,8 @@ export default function WebInput({ file, attach }) {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [tables, setTables] = useState([]);
-  const current = React.useRef(null);
+  const current = React.useRef(null),
+    download = React.useRef(null);
   React.useEffect(
     () => () => {
       current.current = null;
@@ -46,6 +48,11 @@ export default function WebInput({ file, attach }) {
         chunks.push(part);
       }
       const blob = new Blob(chunks, { type });
+      if (current.current !== request) return;
+      download.current = {
+        host: url.hostname,
+        receivedAt: new Date().toISOString(),
+      };
       if (type.includes("text/html")) {
         const template = document.createElement("template");
         template.innerHTML = await blob.text();
@@ -91,7 +98,7 @@ export default function WebInput({ file, attach }) {
         name += "." + ext;
       }
       if (current.current !== request) return;
-      attach(new File([blob], name, { type }));
+      attach(markDownload(new File([blob], name, { type }), download.current));
       setAddress(url.href);
     } catch (error) {
       setMessage(
@@ -166,7 +173,9 @@ export default function WebInput({ file, attach }) {
                 return;
               }
               setMessage("");
-              attach(file);
+              attach(
+                markDownload(file, { ...download.current, table: index + 1 }),
+              );
             }}
           >
             <option value="" disabled>

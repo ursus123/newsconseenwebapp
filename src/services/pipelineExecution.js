@@ -1,3 +1,4 @@
+import { createRun, traceStep } from "./etlProvenance.js";
 import { plan, stage } from "./etlGraph.js";
 import { prepare, productDiff, validateRows } from "./etl.js";
 
@@ -55,16 +56,52 @@ export async function executePipeline(
     outputs = new Map(),
     results = [];
   const cache = new Map();
-  async function table(key, id, input) {
-    const token = ["file", "sample", "api"].includes(key) ? id : key;
-    if (!cache.has(token)) cache.set(token, await read(key, id, input));
-    return cache.get(token);
-  }
+  const run = createRun(graph.name),
+    traces = new Map();
   for (const { id, incoming, data } of order) {
+    const startedAt = new Date().toISOString(),
+      reads = [],
+      scripts = [];
+    async function table(key, nodeId, input) {
+      const token = ["file", "sample", "api"].includes(key) ? nodeId : key;
+      const cached = cache.has(token);
+      if (!cached) {
+        const sources = [];
+        const records = await read(key, nodeId, input, (source) =>
+          sources.push(source),
+        );
+        if (!sources.length)
+          sources.push({
+            type: "Input",
+            name: [
+              "products",
+              "persons",
+              "enterprises",
+              "tasks",
+              "transactions",
+              "addresses",
+            ].includes(key)
+              ? key
+              : undefined,
+          });
+        cache.set(token, {
+          records,
+          receipt: {
+            readAt: new Date().toISOString(),
+            rows: records.length,
+            sources,
+          },
+        });
+      }
+      const { records, receipt } = cache.get(token);
+      reads.push({ ...receipt, cached });
+      return records;
+    }
     const { kind, source } = data;
     let [rows, second] = incoming.map((key) => outputs.get(key));
     let log = "";
     async function evaluate(tables, code) {
+      scripts.push(code);
       const result = await notebook(tables, code);
       log = result.print_output;
       return validateRows(result.rows);
@@ -181,12 +218,24 @@ export async function executePipeline(
         rows = productDiff(rows, await table("products"));
       else if (!["raw", "warehouse", "report"].includes(kind))
         throw Error("Unsupported step.");
+      const provenance = await traceStep({
+        run,
+        data,
+        id,
+        parents: incoming.map((parent) => traces.get(parent)),
+        reads,
+        rows,
+        startedAt,
+        code: scripts,
+      });
+      traces.set(id, provenance);
       outputs.set(id, rows);
       results.push({
         id,
         kind,
         rows,
         log,
+        provenance,
         title: data.caption || kind,
         output: stage(kind) === "destination",
       });
