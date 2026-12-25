@@ -1,3 +1,4 @@
+import { readBytes, identifyFile, parsePart } from "./apiFiles.js";
 import { requestSeries, mapSeries } from "./apiChain.js";
 export function connectionList(notebooks) {
   return Object.values(notebooks)
@@ -113,6 +114,7 @@ export async function executeRequest(
     url.searchParams.set(key, value);
 
   url.hash = "";
+  const format = config.responseFormat || "json";
   const start = performance.now();
   const response = server
     ? await fetch("/api/etl", {
@@ -123,6 +125,7 @@ export async function executeRequest(
         },
         body: JSON.stringify({
           url: url.href,
+          ...(format !== "json" ? { responseFormat: format } : {}),
           ...(method === "POST" ? { method, body: config.body } : {}),
           ...(Object.keys(config.headers || {}).length
             ? { headers: config.headers }
@@ -159,7 +162,30 @@ export async function executeRequest(
     modified: header("Last-Modified"),
     retry: header("Retry-After"),
   };
-  const text = await response.text();
+  let text;
+  if (response.ok && format !== "json") {
+    try {
+      const blob = await readBytes(response);
+      diagnostics.bytes = blob.size;
+      const name =
+        header("Filename") ||
+        response.headers
+          .get("Content-Disposition")
+          ?.match(/filename="?([^";]+)/i)?.[1] ||
+        url.pathname.split("/").pop();
+      const file = await identifyFile(
+        blob,
+        format,
+        diagnostics.contentType || "",
+        name || "download",
+      );
+      if (file)
+        return await parsePart({ file, diagnostics }, config.fileOptions);
+      text = await blob.text();
+    } catch (error) {
+      throw Object.assign(error, { diagnostics });
+    }
+  } else text = await response.text();
   diagnostics.bytes = new Blob([text]).size;
   let data;
   try {

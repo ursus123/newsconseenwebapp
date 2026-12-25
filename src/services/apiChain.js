@@ -164,7 +164,15 @@ export async function requestSeries(
       throw Error("Request series timed out. Use fewer rows.");
     try {
       const result = await send(item.resolved, () => true);
-      bytes += new Blob([JSON.stringify(result.data)]).size;
+      if (
+        responses.length &&
+        Boolean(result.file) !== Boolean(responses[0].file)
+      )
+        throw Error(
+          "Mixed JSON and file responses. Choose a consistent response format.",
+        );
+      bytes +=
+        result.file?.blob.size ?? new Blob([JSON.stringify(result.data)]).size;
       if (bytes > 4500000) throw Error("Combined responses exceed 4.5 MB.");
       responses.push({ ...result, values: item.values });
     } catch (e) {
@@ -184,6 +192,10 @@ export async function requestSeries(
   return { ...responses[0], responses };
 }
 export function mapSeries(result, mapping) {
+  for (const [index, part] of (result.responses || [result]).entries()) {
+    if (part.fileError)
+      throw Error("File " + (index + 1) + ": " + part.fileError);
+  }
   if (!result.responses) return project(result.data, mapping);
   const rows = [];
   for (const [i, part] of result.responses.entries()) {

@@ -1,3 +1,4 @@
+import { reparse, saveOriginal } from "@/services/apiFiles";
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -84,6 +85,8 @@ function initial(data) {
   }
   return {
     name: data.caption || "",
+    responseFormat: config.responseFormat || (cell ? "json" : "auto"),
+    fileOptions: config.fileOptions || {},
     method: (config.method || "GET").toUpperCase(),
     execution:
       !cell ||
@@ -223,6 +226,7 @@ export default function ApiStudio({
     draft?.inputMode || data.inputMode || "first",
   );
   const [index, setIndex] = useState(0);
+  const [options, setOptions] = useState(form.fileOptions || {});
   const [original] = useState(() => JSON.stringify(form));
   const [draftId] = useState(() => draft?.id || crypto.randomUUID());
   const [result, setResult] = useState(existing);
@@ -243,12 +247,23 @@ export default function ApiStudio({
   const execution = form.execution || "server";
   const [raw, showRaw] = useState(false);
   const part = result?.responses?.[index] || result;
+  const file = part?.file;
+  const fileIssue = (result?.responses || [result]).find(
+    (r) => r?.fileError,
+  )?.fileError;
+  const pending =
+    file && JSON.stringify(form.fileOptions || {}) !== JSON.stringify(options);
   const payload = part?.data;
   const info = part?.diagnostics;
-  const schema = useMemo(
-    () => (payload ? inspect(payload, path) : { fields: [], count: 0 }),
-    [payload, path],
-  );
+  const schema = useMemo(() => {
+    if (!payload) return { fields: [], count: 0 };
+    const schema = inspect(payload, path);
+    if (file)
+      for (const field of schema.fields) {
+        if (field.path.length === 1) field.name = String(field.path[0]);
+      }
+    return schema;
+  }, [payload, path, file]);
   const columns =
     selection || schema.fields.map(({ path, name }) => ({ path, name }));
   const mapping = { path, columns };
@@ -277,6 +292,12 @@ export default function ApiStudio({
       hide(false);
     }
     if (changes.method === "POST") setMode("first");
+    if (Object.hasOwn(changes, "url") || changes.responseFormat) {
+      changes.fileOptions = {};
+      setOptions({});
+      select(null);
+      setPath([]);
+    }
     setForm({ ...form, ...changes });
     setResult(null);
     notify("");
@@ -311,6 +332,8 @@ export default function ApiStudio({
     return {
       url: form.url.includes("{{") ? form.url.trim() : url.href,
       method: form.method,
+      responseFormat: form.responseFormat || "json",
+      fileOptions: form.fileOptions || {},
       params: pairs(form.params, "Parameter"),
       headers,
       execution,
@@ -339,6 +362,29 @@ export default function ApiStudio({
         throw Error("Use a JSON object for the property picker.");
       section("Body");
       edit({ body: JSON.stringify({ ...body, [key]: token }, null, 2) });
+    }
+  }
+  async function applyOptions() {
+    loading(true);
+    fail("");
+    try {
+      const next = await reparse(result, options);
+      setResult(next);
+      setForm({ ...form, fileOptions: options });
+      if (
+        ["header", "sheet", "encoding", "delimiter"].some(
+          (k) => form.fileOptions?.[k] !== options[k],
+        )
+      )
+        select(null);
+      setPath([]);
+      showRaw(false);
+      search("");
+      if (!(next.responses || [next]).some((r) => r.fileError)) view("Table");
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      loading(false);
     }
   }
   async function test() {
@@ -388,7 +434,13 @@ export default function ApiStudio({
       setResult(next);
       if (!selection) setPath(defaultPath(next.data));
       search("");
-      view("JSON explorer");
+      view(
+        next.file
+          ? (next.responses || [next]).some((r) => r.fileError)
+            ? "Import settings"
+            : "Table"
+          : "JSON explorer",
+      );
     } catch (err) {
       fail(err.message);
       view("Diagnostics");
@@ -554,6 +606,20 @@ export default function ApiStudio({
                     onChange={(e) => edit({ url: e.target.value })}
                   />
                 </label>
+                <label>
+                  Response format
+                  <select
+                    className="as-execution"
+                    value={form.responseFormat || "json"}
+                    onChange={(e) => edit({ responseFormat: e.target.value })}
+                  >
+                    <option value="auto">Auto / JSON, CSV, TSV or Excel</option>
+                    <option value="json">JSON</option>
+                    <option value="csv">CSV</option>
+                    <option value="tsv">TSV</option>
+                    <option value="excel">Excel (.xlsx or .xls)</option>
+                  </select>
+                </label>
                 {upstream && (
                   <ChainInput
                     upstream={upstream}
@@ -695,17 +761,39 @@ export default function ApiStudio({
             )}
           </div>
           <nav>
-            {views.map((t) => (
+            {(file
+              ? [
+                  "Table",
+                  "Import settings",
+                  "Schema",
+                  "Raw JSON",
+                  "Diagnostics",
+                ]
+              : views
+            ).map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
                 disabled={!payload && t !== "Diagnostics"}
                 onClick={() => view(t)}
               >
-                {t}
+                {file && t === "Raw JSON" ? "Parsed rows" : t}
               </button>
             ))}
           </nav>
+          {file && (
+            <div className="as-file">
+              <strong title={file.name}>{file.name}</strong>
+              <span>{(file.blob.size / 1024).toFixed(1)} KB</span>
+              <button onClick={() => saveOriginal(file)}>
+                Download original
+              </button>
+            </div>
+          )}
+          {fileIssue && <div role="alert">{fileIssue}</div>}
+          {pending && (
+            <div role="status">Apply import settings before continuing.</div>
+          )}
           {error && <div role="alert">{error}</div>}
           {result?.responses && (
             <div className="chain-trace">
@@ -727,7 +815,7 @@ export default function ApiStudio({
               </code>
             </div>
           )}
-          {payload && !(tab === "Table" && raw) && (
+          {payload && !file && !(tab === "Table" && raw) && (
             <div className="as-path">
               <code title={displayPath(path)}>{displayPath(path)}</code>
               <span>
@@ -743,7 +831,91 @@ export default function ApiStudio({
             </div>
           )}
           <div className="as-scroll">
-            {tab === "Diagnostics" ? (
+            {tab === "Import settings" && file ? (
+              <fieldset className="as-import" disabled={busy}>
+                <h3>Choose data to import</h3>
+                <p>
+                  Changes apply to all files in this step. Adjust the selection
+                  without downloading again.
+                </p>
+                {file.book ? (
+                  <label>
+                    Worksheet
+                    <select
+                      value={options.sheet || ""}
+                      onChange={(e) =>
+                        setOptions({ ...options, sheet: e.target.value })
+                      }
+                    >
+                      <option value="">
+                        First worksheet ({file.sheets[0]})
+                      </option>
+                      {file.sheets.map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <>
+                    <label>
+                      Delimiter
+                      <select
+                        value={options.delimiter || ""}
+                        onChange={(e) =>
+                          setOptions({ ...options, delimiter: e.target.value })
+                        }
+                      >
+                        <option value="">Automatic</option>
+                        <option value=",">Comma</option>
+                        <option value=";">Semicolon</option>
+                        <option value={"\t"}>Tab</option>
+                        <option value="|">Pipe</option>
+                      </select>
+                    </label>
+                    <label>
+                      Encoding
+                      <select
+                        value={options.encoding || "utf-8"}
+                        onChange={(e) =>
+                          setOptions({ ...options, encoding: e.target.value })
+                        }
+                      >
+                        <option value="utf-8">UTF-8</option>
+                        <option value="windows-1252">Windows-1252</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+                <div>
+                  {[
+                    ["header", "Header row", "1"],
+                    ["first", "First data row", "After header"],
+                    ["last", "Last data row", "End of file"],
+                  ].map(([k, label, placeholder]) => (
+                    <label key={k}>
+                      {label}
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        placeholder={placeholder}
+                        value={options[k] || ""}
+                        onChange={(e) =>
+                          setOptions({ ...options, [k]: e.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+                <p>
+                  Rows start at 1. Include up to 1,000 data records per run. The
+                  last row is included.
+                </p>
+                <button className="as-primary" onClick={applyOptions}>
+                  Apply settings
+                </button>
+              </fieldset>
+            ) : tab === "Diagnostics" ? (
               <dl>
                 {Object.entries({
                   Method: info?.method,
@@ -756,6 +928,10 @@ export default function ApiStudio({
                   "Response bytes": info?.bytes,
                   Redirects: info?.redirects,
                   "Content-Type": info?.contentType,
+                  Filename: file?.name,
+                  Worksheet:
+                    file?.selected && file?.book ? file.selected : null,
+                  "SHA-256": file?.sha256,
                   ETag: info?.etag,
                   "Last-Modified": info?.modified,
                   "Retry-After": info?.retry,
@@ -936,6 +1112,8 @@ export default function ApiStudio({
           onClick={commit}
           disabled={
             busy ||
+            !!pending ||
+            !!fileIssue ||
             !payload ||
             !!problem ||
             schema.count > 1000 ||

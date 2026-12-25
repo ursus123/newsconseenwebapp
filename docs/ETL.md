@@ -55,13 +55,13 @@ Use Extract > APIs > Add custom API for a public request. On an existing step, c
 4. In JSON explorer, use an object as one row or an array as multiple rows. All parents collects matching child arrays from each parent. This produces child rows only. In Table, select fields and edit their output names. Nested objects flatten automatically. The Rows control drills into array fields. Schema shows observed types and missing counts. Raw JSON shows the parsed response.
 5. Use in pipeline applies the mapping to this node. Review the immediate output and use Save version to keep the mapping. Only path and column metadata plus the custom connection reference are shared. The response stays in memory unless explicitly loaded into a destination.
 
-The browser displays up to 100 sample rows. Field detection scans up to 1,000 records and 250 fields at the selected path. Full execution retains the 1,000-row and 4.5 MB batch limits. Select a narrower path for larger responses. File downloads, multi-request pagination and authenticated provider credentials are outside this release.
+The browser displays up to 100 sample rows. Field detection scans up to 1,000 records and 250 fields at the selected path. Full execution retains the 1,000-row and 4.5 MB batch limits. Select a narrower path for larger responses. Multi-request pagination and authenticated provider credentials remain outside this release.
 
 ### Server operation
 
 Deploy api/etl.py alongside the Vite site on Vercel with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY. The function checks the current Supabase user and company administrator role. A standalone Vite preview does not run the Python function. The client sends the URL and public request settings to /api/etl. The provider receives no Supabase session. Request envelopes are limited to 16 KB.
 
-Only HTTPS on port 443 with public IPv4 resolution is supported. The handler pins the validated IP and checks TLS for the original hostname. It follows up to three same-host GET redirects and reports the destination host on blocked cross-host redirects. Responses must be JSON objects or arrays within 4.5 MB.
+Only HTTPS on port 443 with public IPv4 resolution is supported. The handler pins the validated IP and checks TLS for the original hostname. It follows up to three same-host GET redirects and reports the destination host on blocked cross-host redirects. Supported responses include JSON objects or arrays and tabular files up to 4.5 MB.
 
 Run python -B -m unittest discover -s tests -p test_etl_api.py and node --test src/services/apiExtraction.test.js src/services/apiMapping.test.js. For a live metadata preview use https://api.datacite.org/dois/10.7910/DVN/42MVDX and select data > attributes > titles. The title describes the dataset. Election result records require a separate file download.
 
@@ -81,6 +81,15 @@ Double-click a configured API step and choose Chain API to add a connected API n
 - Choose URL path to append a single encoded segment, Query parameter to create an editable name and value pair, or JSON property for a POST object. You can move the inserted token within the URL path or value. For example, an input called file_id can appear in https://example.org/files/{{file_id}}/details. The request host and headers stay fixed. An exact JSON value token preserves its number or boolean type. On built-in APIs choose a supported parameter from the step panel.
 - First row only sends one request. Each row sends sequential GET requests for up to 20 rows per step. The input is checked before sending. If any row is invalid, narrow or correct it upstream. POST is limited to a single confirmed request. Review the destination and fields before confirming. Use only public values.
 - Test connection runs the selected requests. Use the request selector to inspect each response, input values and diagnostics. Select a consistent path and fields. Use in pipeline applies the mapping to every response and combines rows in input order. The combined limit is 1,000 rows and 4.5 MB. A failed request stops the step. A fresh pipeline run evaluates upstream steps again.
-- Save version keeps the graph, input mode and output mappings. Custom endpoint templates are saved in the local Query Builder connection referenced by the step. Reconnect on other devices. Downloading binary or tabular files through a chained API is separate from this JSON workflow.
+- Save version keeps the graph, input mode and output mappings. Custom endpoint templates are saved in the local Query Builder connection referenced by the step. Reconnect on other devices. Chained downloads can use the file settings below.
 
 Run node --test src/services/apiChain.test.js to check field resolution, request confirmation, limits and pipeline execution.
+
+## API file downloads
+
+In Extract > APIs > Add custom API, enter a public HTTPS download endpoint and choose Auto, CSV, TSV or Excel. Existing JSON connections retain JSON mode until edited. Test connection downloads the file and opens a table preview. Browser execution requires the provider to permit browser access. Server GET can follow same-host redirects.
+
+- Choose Import settings to set the worksheet, header row, first data row and inclusive last data row. Row numbers start at one. For delimited files choose a delimiter and UTF-8 or Windows-1252 as needed. Text values such as postal codes keep leading zeros.
+- Apply settings reuses the cached file. Download original saves the unmodified bytes. Diagnostics includes the detected file name, size, selected worksheet and SHA-256 digest. These downloads stay in memory unless explicitly saved. Pipeline versions only reference the connection on this device.
+- Use in pipeline sends the selected rows and columns downstream. Subsequent runs download fresh content. Chained requests share one set of import options. The request selector switches between downloaded files. The combined limit remains 4.5 MB and 1,000 records per step, with up to 250 columns per file.
+- Verified example: https://www.fec.gov/documents/5645/2024presgeresults.xlsx. For the tested version, use header 1, first data row 2 and last data row 52. Review any new version before reusing those numbers. Totals, percentages and explanatory notes follow the 51 jurisdiction rows.

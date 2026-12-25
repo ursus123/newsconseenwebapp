@@ -295,7 +295,7 @@ export default function ApiPanel({
               <p>
                 {current?.allowed
                   ? current.server
-                    ? "Server request / Public JSON. The server reads this URL on each preview."
+                    ? "Server request / Public data. The server reads this URL on each preview."
                     : "Reads the current GET configuration from this device. Credentials stay out of the pipeline."
                   : "This connection is unavailable. Choose another API or reconnect in Query Builder."}
               </p>

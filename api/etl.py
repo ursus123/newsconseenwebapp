@@ -1,4 +1,4 @@
-"""Authenticated, bounded public JSON reads for the ETL canvas."""
+"""Authenticated, bounded public JSON and spreadsheet reads for the ETL canvas."""
 import http.client
 import ipaddress
 import json
@@ -7,6 +7,7 @@ import re
 import socket
 import ssl
 import time
+from email.message import Message
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit, urljoin, urlencode
 
@@ -107,8 +108,36 @@ def request_options(method, fields, body):
     return headers, None
 
 
-def extract(url, method="GET", fields=None, body=None, info=None):
+def file_response(body, info, url, disposition, requested):
+    """Return an attachment, or let the JSON validator handle JSON."""
+    sample = bytes(body[:1024]).removeprefix(b"\xef\xbb\xbf").lstrip()
+    excel = sample.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0"))
+    mime = info.get("Content-Type", "").lower().split(";")[0]
+    if not body or sample.startswith(b"<") or mime == "text/html":
+        raise Failure(502, "Expected a data file. Check the download link for an HTML page or an empty response.")
+    if not excel and ("json" in mime or sample.startswith((b"{", b"["))):
+        if requested == "auto":
+            return None
+        raise Failure(502, "Received JSON instead of a file. Check the endpoint or choose JSON.")
+    if (requested == "excel" and not excel) or (requested in ("csv","tsv") and excel):
+        raise Failure(502, "Response does not match the selected file format.")
+    if not excel and b"\x00" in sample:
+        raise Failure(502, "Unsupported binary response. Choose a CSV, TSV or Excel file.")
+    message = Message()
+    if isinstance(disposition, str):
+        message["Content-Disposition"] = disposition
+    name = message.get_filename() or urlsplit(url).path.rsplit("/", 1)[-1]
+    info["Filename"] = re.sub(r"[^a-zA-Z0-9_.-]", "_", name)[-128:] or "download"
+    info["Attachment"] = "1"
+    return bytes(body)
+
+
+def extract(url, method="GET", fields=None, body=None, info=None, response_format="json"):
     headers, content = request_options(method, {} if fields is None else fields, body)
+    if response_format not in ("json","auto","csv","tsv","excel"):
+        raise Failure(400, "Choose a supported response format.")
+    if response_format != "json" and not any(k.lower() == "accept" for k in (fields or {})):
+        headers["Accept"] = "*/*"
     if info is None:
         info = {}
     deadline = time.monotonic() + 18
@@ -147,6 +176,10 @@ def extract(url, method="GET", fields=None, body=None, info=None):
                 body.extend(chunk)
                 if len(body) > LIMIT:
                     raise Failure(413, "Response exceeds 4.5 MB.")
+            if response_format != "json":
+                file = file_response(body, info, url, result.getheader("Content-Disposition"), response_format)
+                if file is not None:
+                    return file
             try:
                 value = json.loads(body.decode("utf-8-sig"), parse_constant=lambda x: float("nan"))
                 if not isinstance(value, (dict, list)):
@@ -174,9 +207,9 @@ class handler(BaseHTTPRequestHandler):
                 raise Failure(413, "Check request size.")
             authenticate(self.headers.get("Authorization", ""))
             data = json.loads(self.rfile.read(length))
-            if not isinstance(data, dict) or "url" not in data or set(data) - {"url","method","headers","body"}:
+            if not isinstance(data, dict) or "url" not in data or set(data) - {"url","method","headers","body","responseFormat"}:
                 raise Failure(400, "Provide a URL and supported request options.")
-            payload, code = extract(data["url"], data.get("method", "GET"), data.get("headers"), data.get("body"), info), 200
+            payload, code = extract(data["url"], data.get("method", "GET"), data.get("headers"), data.get("body"), info, data.get("responseFormat","json")), 200
         except Exception as exc:
             code, message = 502, "Could not reach the API service."
             if isinstance(exc, Failure):
@@ -191,7 +224,12 @@ class handler(BaseHTTPRequestHandler):
                 code, message = 400, "Invalid request."
             payload = json.dumps({"error": message}).encode()
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        if code == 200 and info.get("Attachment"):
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="download.bin"')
+            self.send_header("X-Content-Type-Options", "nosniff")
+        else:
+            self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "private, no-store")
         self.send_header("Content-Length", str(len(payload)))
         info["Duration"] = int((time.monotonic() - started) * 1000)

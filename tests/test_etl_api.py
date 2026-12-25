@@ -88,3 +88,23 @@ class ExtractionTests(unittest.TestCase):
             etl.request_options("GET", {"Accept": "a\r\nb"}, None)
         with self.assertRaises(etl.Failure):
             etl.request_options("DELETE", {}, None)
+
+    @patch("api.etl.PinnedConnection")
+    def test_download(self, connection):
+        info = {}
+        result = Mock(status=200, length=None)
+        result.getheader.side_effect = lambda k: {"Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="official.csv"'}.get(k)
+        result.read1.side_effect = [b"city,n\nA,1", b""]
+        connection.return_value.getresponse.return_value = result
+        self.assertEqual(etl.extract("https://example.org/x", info=info, response_format="auto"), b"city,n\nA,1")
+        self.assertEqual(info["Filename"], "official.csv")
+        self.assertEqual(info["Attachment"], "1")
+        self.assertEqual(connection.return_value.request.call_args.kwargs["headers"]["Accept"], "*/*")
+
+    def test_format_validation(self):
+        self.assertIsNone(etl.file_response(b'{"data":[]}', {}, "https://example.org/x", None, "auto"))
+        for content in (b"<html>", b"", b"x\x00z", b'{"error":1}'):
+            with self.assertRaises(etl.Failure):
+                etl.file_response(content, {}, "https://example.org/x", None, "csv")
+        with self.assertRaises(etl.Failure):
+            etl.extract("https://example.org",response_format="unknown")

@@ -449,3 +449,58 @@
   color: #046f62;
   font-size: 11px;
 }
+
+.as-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  margin: 7px 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #ecf7f3;
+  color: #06695c;
+}
+.as-file strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-file span {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.api-studio .as-file button {
+  background: white;
+  color: #076557;
+}
+.as-import {
+  padding: 12px 4px;
+  border: none;
+  min-width: 0;
+}
+.as-import label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.as-import select,
+.as-import input {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+}
+.as-import > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.api-studio .as-scroll dd {
+  word-break: break-word;
+  min-width: 0;
+}
+.api-studio .as-response > nav {
+  flex-wrap: wrap;
+}
