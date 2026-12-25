@@ -17,7 +17,7 @@ test("filter before deduplication without changing input", () => {
   assert.throws(() => prepare(rows, { unique: "missing" }));
 });
 test("batch validation fails closed", () => {
-  for (const rows of [[], [null], [{}], [[1]], Array(1001).fill({ a: 1 })])
+  for (const rows of [[], [null], [{}], [[1]], Array(50001).fill({ a: 1 })])
     assert.throws(() => validateRows(rows));
 });
 test("product diff projects approved fields and rejects ambiguous matches", () => {

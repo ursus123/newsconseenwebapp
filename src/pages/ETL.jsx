@@ -1,3 +1,5 @@
+import { snapshotInsert, readSnapshot, readTable } from "@/services/etlBatches";
+import { MAX_BYTES, BATCH_ROWS } from "@/services/etlLimits";
 import DataPreview from "@/components/pipelines/DataPreview";
 import { mapSeries } from "@/services/apiChain";
 import ApiStudio from "@/components/pipelines/ApiStudio";
@@ -156,7 +158,10 @@ function Workspace({ company, reports }) {
       checked(
         supabase
           .from("etl_assets")
-          .select("id,name,source,kind,created_at,row_count")
+          .select(
+            "id,name,source,kind,created_at,row_count,total:definition->>totalRows",
+          )
+          .is("definition->>batchParent", null)
           .eq("company_id", company)
           .in(
             "kind",
@@ -168,7 +173,10 @@ function Workspace({ company, reports }) {
           .limit(200),
       ),
   });
-  const assets = catalog.data || [];
+  const assets = (catalog.data || []).map((a) => ({
+    ...a,
+    row_count: Number(a.total ?? a.row_count),
+  }));
   const datasets = assets.filter((a) =>
     ["raw", "warehouse", "report"].includes(a.kind),
   );
@@ -178,14 +186,24 @@ function Workspace({ company, reports }) {
       : tab === "Monitoring"
         ? assets
         : datasets;
-  const asset = (id) =>
-    checked(
-      supabase
-        .from("etl_assets")
-        .select("*")
-        .eq("company_id", company)
-        .eq("id", id)
-        .single(),
+  const asset = async (id) =>
+    readSnapshot(
+      await checked(
+        supabase
+          .from("etl_assets")
+          .select("*")
+          .eq("company_id", company)
+          .eq("id", id)
+          .single(),
+      ),
+      (ids) =>
+        checked(
+          supabase
+            .from("etl_assets")
+            .select("*")
+            .eq("company_id", company)
+            .in("id", ids),
+        ),
     );
   const update = (patch) => {
     setConfig((old) => ({ ...old, ...patch }));
@@ -234,16 +252,28 @@ function Workspace({ company, reports }) {
     setResults([mapped]);
     setPreview(mapped);
   }
+  const [progress, setProgress] = useState(null);
+  const runController = React.useRef(null);
+  React.useEffect(() => () => runController.current?.abort(), []);
   const [exploring, explore] = useState(false);
   async function read(key, id, input, cache = responses.current) {
     const sample = samples[id],
       file = files[id];
-    if (key === "api")
-      return readApi(
-        config.nodes.find((n) => n.id === id).data,
-        (result) => cache.set(id, result),
-        input,
-      );
+    if (key === "api") {
+      const controller = runController.current;
+      try {
+        return await readApi(
+          config.nodes.find((n) => n.id === id).data,
+          (result) => cache.set(id, result),
+          input,
+          controller
+            ? { signal: controller.signal, onProgress: setProgress }
+            : undefined,
+        );
+      } finally {
+        if (controller) setProgress(null);
+      }
+    }
     if (key === "sample") return validateRows(sample?.rows);
     if (key === "file") {
       if (!file) throw Error("Choose a file or download a web source.");
@@ -254,15 +284,14 @@ function Workspace({ company, reports }) {
     }
     if (!Object.hasOwn(sources, key))
       return validateRows((await asset(key)).records);
-    const { data, error, count } = await supabase
-      .from(key)
-      .select("*", { count: "exact" })
-      .eq("company_id", company)
-      .limit(1001);
-    if (error) throw Error(error.message);
-    if (count !== data.length)
-      throw Error("Table exceeds the batch limit. Select a smaller source.");
-    return validateRows(data);
+    return readTable((start, end) =>
+      supabase
+        .from(key)
+        .select("*", { count: "exact" })
+        .eq("company_id", company)
+        .order("id")
+        .range(start, end),
+    );
   }
   const destination = preview?.output && !preview.loaded ? preview.kind : null;
   function describe(stop) {
@@ -333,9 +362,15 @@ function Workspace({ company, reports }) {
     showRaw(null);
     setPreview(null);
     setResults([]);
-    const output = await evaluate(stop, responses.current);
-    setResults(output);
-    choose(output.at(-1));
+    runController.current = new AbortController();
+    try {
+      const output = await evaluate(stop, responses.current);
+      setResults(output);
+      choose(output.at(-1));
+    } finally {
+      runController.current = null;
+      setProgress(null);
+    }
   }
   async function save(kind) {
     if (
@@ -363,6 +398,10 @@ function Workspace({ company, reports }) {
     if ((await profile()) !== company)
       throw Error("Company changed. Reopen ETL.");
     if (kind === "products") {
+      if (preview.rows.length > BATCH_ROWS)
+        throw Error(
+          "Review up to 1,000 product changes at a time. Filter this selection first.",
+        );
       if (
         !window.confirm(
           "Apply " +
@@ -381,14 +420,16 @@ function Workspace({ company, reports }) {
       );
     } else {
       await checked(
-        supabase.from("etl_assets").insert({
-          company_id: company,
-          kind,
-          name: kind === "pipeline" ? config.name : outputName,
-          source: kind === "pipeline" ? describe() : lineage,
-          definition: serializePipeline(config),
-          records: kind === "pipeline" ? [] : preview.rows,
-        }),
+        supabase.from("etl_assets").insert(
+          snapshotInsert({
+            company_id: company,
+            kind,
+            name: kind === "pipeline" ? config.name : outputName,
+            source: kind === "pipeline" ? describe() : lineage,
+            definition: serializePipeline(config),
+            records: kind === "pipeline" ? [] : preview.rows,
+          }),
+        ),
       );
     }
     if (kind !== "pipeline") {
@@ -478,6 +519,15 @@ function Workspace({ company, reports }) {
         </>
       )}
       {tab === "Ingestion" && <Ingestion />}
+      {progress && (
+        <div className="etl-line" role="status">
+          Reading API page {progress.page} / {progress.rows.toLocaleString()}{" "}
+          rows received{" "}
+          <button onClick={() => runController.current?.abort()}>
+            Cancel extraction
+          </button>
+        </div>
+      )}
       {catalog.error && <p role="alert">{catalog.error.message}</p>}
       {legacyReview && tab === "Builder" && (
         <p role="status">
@@ -520,10 +570,10 @@ function Workspace({ company, reports }) {
           onFile={(f, id) => {
             setFiles((old) => ({
               ...old,
-              [id]: f?.size <= 4500000 ? f : null,
+              [id]: f?.size <= MAX_BYTES ? f : null,
             }));
             update({});
-            if (f?.size > 4500000) setMessage("File too large.");
+            if (f?.size > MAX_BYTES) setMessage("File too large.");
           }}
         />
       ) : (
@@ -665,6 +715,16 @@ function Workspace({ company, reports }) {
 
           {isApi && (
             <p>
+              {responses.current.get(preview.id).diagnostics?.pages && (
+                <strong>
+                  {(
+                    responses.current.get(preview.id).responses || [
+                      responses.current.get(preview.id),
+                    ]
+                  ).reduce((n, r) => n + r.diagnostics.pages, 0)}{" "}
+                  pages /{" "}
+                </strong>
+              )}
               {responses.current.get(preview.id).responses && (
                 <strong>
                   {responses.current.get(preview.id).responses.length} chained

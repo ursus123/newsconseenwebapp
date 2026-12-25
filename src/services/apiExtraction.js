@@ -1,3 +1,4 @@
+import { paginate } from "./apiPagination.js";
 import { readBytes, identifyFile, parsePart } from "./apiFiles.js";
 import { requestSeries, mapSeries } from "./apiChain.js";
 export function connectionList(notebooks) {
@@ -55,6 +56,7 @@ export async function fetchConnection(
   getToken = tokenForRequest,
   capture,
   input,
+  options,
 ) {
   const match = connectionList(notebooks).find(
     (n) => n.notebookId === binding.notebookId && n.cellId === binding.cellId,
@@ -72,8 +74,11 @@ export async function fetchConnection(
     input,
     binding.inputMode,
     confirmRead,
-    (request, approve) =>
-      executeRequest(request, match.server, approve, getToken, match.label),
+    (request, approve, budget) =>
+      executeRequest(request, match.server, approve, getToken, match.label, {
+        ...options,
+        budget,
+      }),
     new URL(config.url).origin +
       (match.server ? " via Newsconseen" : " via your browser"),
   );
@@ -86,6 +91,40 @@ export async function executeRequest(
   confirmRead,
   getToken = tokenForRequest,
   label = "this API",
+  options = {},
+) {
+  if (config.pagination?.mode) {
+    let approved = false;
+    return paginate(
+      config,
+      (page) =>
+        singleRequest(
+          page,
+          server,
+          (msg) => (approved ||= confirmRead(msg)),
+          getToken,
+          label,
+          options.signal,
+        ),
+      options,
+    );
+  }
+  return singleRequest(
+    config,
+    server,
+    confirmRead,
+    getToken,
+    label,
+    options.signal,
+  );
+}
+async function singleRequest(
+  config,
+  server,
+  confirmRead,
+  getToken,
+  label,
+  signal,
 ) {
   const method = (config.method || "GET").toUpperCase();
   const url = new URL(config.url);
@@ -102,6 +141,9 @@ export async function executeRequest(
         ? "POST can change external data. Send this request for "
         : "Read ") +
         label +
+        (config.pagination?.mode
+          ? " (up to " + (config.pagination.maxPages ?? 100) + " requests)"
+          : "") +
         " from " +
         url.origin +
         (server
@@ -116,6 +158,8 @@ export async function executeRequest(
   url.hash = "";
   const format = config.responseFormat || "json";
   const start = performance.now();
+  const timeout = AbortSignal.timeout(30000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = server
     ? await fetch("/api/etl", {
         method: "POST",
@@ -133,7 +177,7 @@ export async function executeRequest(
         }),
         credentials: "omit",
         redirect: "error",
-        signal: AbortSignal.timeout(30000),
+        signal: requestSignal,
       }).catch(() => {
         throw Error("Newsconseen extraction server unavailable or timed out.");
       })
@@ -143,7 +187,7 @@ export async function executeRequest(
         credentials: "omit",
         redirect: "error",
         referrerPolicy: "no-referrer",
-        signal: AbortSignal.timeout(30000),
+        signal: requestSignal,
       });
 
   const header = (name) =>
@@ -185,7 +229,10 @@ export async function executeRequest(
     } catch (error) {
       throw Object.assign(error, { diagnostics });
     }
-  } else text = await response.text();
+  } else
+    text = response.ok
+      ? await (await readBytes(response)).text()
+      : await response.text();
   diagnostics.bytes = new Blob([text]).size;
   let data;
   try {

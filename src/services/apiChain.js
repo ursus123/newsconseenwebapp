@@ -1,3 +1,4 @@
+import { MAX_BYTES, MAX_ROWS } from "./etlLimits.js";
 import { project } from "./apiMapping.js";
 
 export const MAX_CHAIN = 20;
@@ -148,7 +149,9 @@ export async function requestSeries(
         batch.length +
         " " +
         method +
-        " request(s) to " +
+        (config.pagination?.mode
+          ? " paginated input(s), up to 100 total requests to "
+          : " request(s) to ") +
         destination +
         " using these input fields?\nFirst row\n" +
         summary +
@@ -156,6 +159,7 @@ export async function requestSeries(
     )
   )
     throw Error("API request canceled.");
+  const budget = { requests: 0, bytes: 0, rows: 0 };
   let bytes = 0;
   const start = performance.now(),
     responses = [];
@@ -163,7 +167,7 @@ export async function requestSeries(
     if (performance.now() - start > 90000)
       throw Error("Request series timed out. Use fewer rows.");
     try {
-      const result = await send(item.resolved, () => true);
+      const result = await send(item.resolved, () => true, budget);
       if (
         responses.length &&
         Boolean(result.file) !== Boolean(responses[0].file)
@@ -173,7 +177,7 @@ export async function requestSeries(
         );
       bytes +=
         result.file?.blob.size ?? new Blob([JSON.stringify(result.data)]).size;
-      if (bytes > 4500000) throw Error("Combined responses exceed 4.5 MB.");
+      if (bytes > MAX_BYTES) throw Error("Combined responses exceed 32 MB.");
       responses.push({ ...result, values: item.values });
     } catch (e) {
       throw Object.assign(
@@ -196,16 +200,20 @@ export function mapSeries(result, mapping) {
     if (part.fileError)
       throw Error("File " + (index + 1) + ": " + part.fileError);
   }
-  if (!result.responses) return project(result.data, mapping);
+  const mapped = (part) =>
+    !mapping && part.recordsPath
+      ? part.recordsPath.reduce((data, key) => data[key], part.data)
+      : project(part.data, mapping);
+  if (!result.responses) return mapped(result);
   const rows = [];
   for (const [i, part] of result.responses.entries()) {
     try {
-      rows.push(...project(part.data, mapping));
+      rows.push(...mapped(part));
     } catch (e) {
       throw Error("Response " + (i + 1) + ": " + e.message);
     }
-    if (rows.length > 1000)
-      throw Error("Combined responses exceed 1,000 rows.");
+    if (rows.length > MAX_ROWS)
+      throw Error("Combined responses exceed 50,000 rows.");
   }
   return rows;
 }

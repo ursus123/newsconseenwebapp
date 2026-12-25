@@ -81,7 +81,7 @@ export const apiSources = [
   ...group("United States", US_TABLES),
 ];
 
-export async function readApi(data, capture, input) {
+export async function readApi(data, capture, input, options) {
   if (data.notebookId)
     return fetchConnection(
       data,
@@ -90,6 +90,7 @@ export async function readApi(data, capture, input) {
       undefined,
       capture,
       input,
+      options,
     );
   const result = await requestSeries(
     { params: data.params },

@@ -1,3 +1,4 @@
+import { MAX_ROWS } from "./etlLimits.js";
 const object = (v) => v !== null && typeof v === "object";
 export const kind = (v) =>
   v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
@@ -78,7 +79,7 @@ export function inspect(data, path) {
     })),
   };
 }
-export function project(data, mapping, limit = 1000) {
+export function project(data, mapping, limit = MAX_ROWS) {
   if (!mapping)
     return Array.isArray(data)
       ? data
@@ -98,8 +99,8 @@ export function project(data, mapping, limit = 1000) {
     throw Error(
       "No records at " + displayPath(path) + ". Choose another path.",
     );
-  if (limit === 1000 && all.length > limit)
-    throw Error("Over 1,000 rows. Choose a smaller result before loading.");
+  if (limit === MAX_ROWS && all.length > limit)
+    throw Error("Over 50,000 rows. Choose a smaller result before loading.");
   const sample = all.slice(0, limit);
   if (
     !sample.some((r) =>

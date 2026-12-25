@@ -1,3 +1,4 @@
+import { MAX_BYTES, MAX_ROWS } from "@/services/etlLimits";
 import React, { useState } from "react";
 import { publicUrl } from "@/services/extractFiles";
 import { Globe } from "lucide-react";
@@ -38,9 +39,9 @@ export default function WebInput({ file, attach }) {
       while (true) {
         const { value: part, done } = await reader.read();
         if (done) break;
-        if ((size += part.length) > 4500000) {
+        if ((size += part.length) > MAX_BYTES) {
           await reader.cancel();
-          throw Error("Use a file under 4.5 MB.");
+          throw Error("Use a file under 32 MB.");
         }
         chunks.push(part);
       }
@@ -160,8 +161,8 @@ export default function WebInput({ file, attach }) {
                 "table-" + (index + 1) + ".json",
                 { type: "application/json" },
               );
-              if (records.length > 1000 || file.size > 4500000) {
-                setMessage("This table exceeds the 1,000 row or 4.5 MB limit.");
+              if (records.length > MAX_ROWS || file.size > MAX_BYTES) {
+                setMessage("This table exceeds the 50,000 row or 32 MB limit.");
                 return;
               }
               setMessage("");

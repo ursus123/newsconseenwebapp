@@ -40,7 +40,7 @@ def sql(query):
         return pd.read_sql_query(query, conn)
 exec(_script)
 result = globals().get("output",df)
-if len(result)>1000: raise ValueError("Maximum 1,000 output records")
+if len(result)>50000: raise ValueError("Maximum 50,000 output records")
 result.to_json(orient="records",date_format="iso")
 `);
       self.postMessage({ rows: JSON.parse(json), print_output: log });

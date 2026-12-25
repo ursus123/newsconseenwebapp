@@ -1,3 +1,4 @@
+import { MAX_BYTES } from "@/services/etlLimits";
 import React, { useState, useEffect } from "react";
 import { UploadCloud, Check, Table2, FileSpreadsheet } from "lucide-react";
 
@@ -94,8 +95,8 @@ export function FileFields({ data, file, attach, patch }) {
   }, [file]);
   function choose(f) {
     if (!f) return;
-    if (!/\.(csv|xlsx?|json)$/i.test(f.name) || f.size > 4500000) {
-      setError("Choose CSV, Excel or JSON under 4.5 MB.");
+    if (!/\.(csv|xlsx?|json)$/i.test(f.name) || f.size > MAX_BYTES) {
+      setError("Choose CSV, Excel or JSON under 32 MB.");
       return;
     }
     setError("");
@@ -151,7 +152,7 @@ export function FileFields({ data, file, attach, patch }) {
           </select>
         </label>
       )}
-      <p>Up to 1,000 rows and 4.5 MB per preview.</p>
+      <p>Up to 50,000 rows and 32 MB per preview.</p>
     </>
   );
 }

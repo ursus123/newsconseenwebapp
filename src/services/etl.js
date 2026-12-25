@@ -1,7 +1,11 @@
+import { MAX_BYTES, MAX_ROWS } from "./etlLimits.js";
 export function validateRows(rows) {
   if (!Array.isArray(rows) || !rows.length) throw Error("No rows to process.");
-  if (rows.length > 1000 || new Blob([JSON.stringify(rows)]).size > 4500000)
-    throw Error("Use a smaller input. Limit 1,000 rows and 4.5 MB per batch.");
+  if (
+    rows.length > MAX_ROWS ||
+    new Blob([JSON.stringify(rows)]).size > MAX_BYTES
+  )
+    throw Error("Use a smaller input. Limit 50,000 rows and 32 MB per step.");
   if (
     rows.some(
       (r) =>

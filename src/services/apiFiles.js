@@ -1,7 +1,8 @@
-const MAX = 4500000;
+import { MAX_BYTES, MAX_ROWS } from "./etlLimits.js";
+
 export async function readBytes(response) {
-  if (Number(response.headers.get("Content-Length")) > MAX)
-    throw Error("Response exceeds 4.5 MB.");
+  if (Number(response.headers.get("Content-Length")) > MAX_BYTES)
+    throw Error("Response exceeds 32 MB.");
   const reader = response.body?.getReader();
   if (!reader) throw Error("Empty download.");
   let size = 0;
@@ -9,9 +10,9 @@ export async function readBytes(response) {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    if ((size += value.byteLength) > MAX) {
+    if ((size += value.byteLength) > MAX_BYTES) {
       await reader.cancel();
-      throw Error("Response exceeds 4.5 MB.");
+      throw Error("Response exceeds 32 MB.");
     }
     chunks.push(value);
   }
@@ -76,7 +77,7 @@ export async function importFile(file, settings = {}) {
   const { read, utils } = await import("xlsx");
   const header = Number(settings.header || 1);
   const first = Number(settings.first || header + 1);
-  const last = Number(settings.last || first + 1000);
+  const last = Number(settings.last || Math.min(1048576, first + MAX_ROWS));
   if (
     ![header, first, last].every(
       (n) => Number.isInteger(n) && n > 0 && n <= 1048576,
@@ -139,7 +140,7 @@ export async function importFile(file, settings = {}) {
   }
   const end = Math.min(range.e.r + 1, last);
   const rows = [];
-  for (let r = first - 1; r < end && rows.length <= 1000; r++) {
+  for (let r = first - 1; r < end && rows.length <= MAX_ROWS; r++) {
     const entries = headings.map((name, c) => [
       name,
       sheet[utils.encode_cell({ r, c })]?.v ?? null,
@@ -150,7 +151,7 @@ export async function importFile(file, settings = {}) {
   if (!rows.length)
     throw Error("No rows in this selection. Check the sheet and row numbers.");
   const overflow =
-    rows.length > 1000 || (!settings.last && range.e.r + 1 > last);
+    rows.length > MAX_ROWS || (!settings.last && range.e.r + 1 > last);
   return {
     data: rows,
     file: { ...file, sheets, selected, headings, overflow },
@@ -164,7 +165,7 @@ export async function parsePart(part, settings) {
       ...part,
       ...parsed,
       fileError: parsed.file.overflow
-        ? "Over 1,000 rows. Set a smaller range to continue."
+        ? "Over 50,000 rows. Set a smaller range to continue."
         : null,
     };
   } catch (err) {

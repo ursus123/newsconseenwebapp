@@ -174,6 +174,21 @@
 .as-request nav {
   margin: 14px 0 8px;
 }
+.as-page-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.as-page-fields label {
+  min-width: 0;
+  margin: 4px 0;
+}
+.as-pagination .as-execution {
+  width: 100%;
+}
+.as-request nav {
+  flex-wrap: wrap;
+}
 .as-pairs > div {
   display: grid;
   grid-template-columns: 1fr 1fr auto;

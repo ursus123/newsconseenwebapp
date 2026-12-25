@@ -113,6 +113,11 @@ export default function DataPreview({
         </span>
         {rows.length > 100 && (
           <>
+            {rows.length > 200 && (
+              <button disabled={!current} onClick={() => setPage(0)}>
+                First
+              </button>
+            )}
             <button disabled={!current} onClick={() => setPage(current - 1)}>
               Previous
             </button>
@@ -125,6 +130,14 @@ export default function DataPreview({
             >
               Next
             </button>
+            {rows.length > 200 && (
+              <button
+                disabled={start + 100 >= rows.length}
+                onClick={() => setPage(Math.ceil(rows.length / 100) - 1)}
+              >
+                Last
+              </button>
+            )}
           </>
         )}
         <button title="Fit columns to data" onClick={() => resize({})}>

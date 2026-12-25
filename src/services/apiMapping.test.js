@@ -50,11 +50,12 @@ test("invalid mapping and row overflow", () => {
   );
   assert.throws(() => project(response, { path: [], columns: [c] }), /missing/);
   assert.throws(
-    () => project(Array(1001).fill({ x: 1 }), { path: [], columns: [c] }),
-    /1,000/,
+    () => project(Array(50001).fill({ x: 1 }), { path: [], columns: [c] }),
+    /50,000/,
   );
   assert.equal(
-    project(Array(1001).fill({ x: 1 }), { path: [], columns: [c] }, 100).length,
+    project(Array(50001).fill({ x: 1 }), { path: [], columns: [c] }, 100)
+      .length,
     100,
   );
 });

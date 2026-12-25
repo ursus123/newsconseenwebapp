@@ -95,8 +95,8 @@ test("chained downloads combine in order with saved settings", async (t) => {
 });
 test("reject empty, oversized and mismatched files, retain auto JSON", async () => {
   await assert.rejects(
-    readBytes(new Response("x", { headers: { "content-length": "4500001" } })),
-    /4.5/,
+    readBytes(new Response("x", { headers: { "content-length": "32000001" } })),
+    /32/,
   );
   await assert.rejects(readBytes(new Response("")), /Empty/);
   await assert.rejects(
@@ -117,7 +117,7 @@ test("reject empty, oversized and mismatched files, retain auto JSON", async () 
     null,
   );
 });
-test("large files require a deliberate range instead of truncation", async () => {
+test("large files load beyond 1,000 and support an explicit range", async () => {
   const file = await identifyFile(
     new Blob(["code,name\n" + "001,A\n".repeat(1012)]),
     "csv",
@@ -125,7 +125,7 @@ test("large files require a deliberate range instead of truncation", async () =>
     "large.csv",
   );
   const result = await reparse({ file }, {});
-  assert.throws(() => mapSeries(result, null), /1,000/);
+  assert.equal(mapSeries(result, null).length, 1012);
   assert.equal(
     mapSeries(await reparse(result, { first: 1002, last: 1013 }), null).length,
     12,

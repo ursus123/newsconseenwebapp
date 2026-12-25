@@ -16,6 +16,8 @@ import {
   Save,
 } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
+import PaginationSettings from "./PaginationSettings";
+import { MAX_ROWS } from "@/services/etlLimits";
 import ChainInput from "./ChainInput";
 import { requestSeries, mapSeries } from "@/services/apiChain";
 import DataPreview from "./DataPreview";
@@ -87,6 +89,7 @@ function initial(data) {
     name: data.caption || "",
     responseFormat: config.responseFormat || (cell ? "json" : "auto"),
     fileOptions: config.fileOptions || {},
+    pagination: config.pagination,
     method: (config.method || "GET").toUpperCase(),
     execution:
       !cell ||
@@ -230,12 +233,16 @@ export default function ApiStudio({
   const [original] = useState(() => JSON.stringify(form));
   const [draftId] = useState(() => draft?.id || crypto.randomUUID());
   const [result, setResult] = useState(existing);
+  const activeTest = useRef(null);
+  const [progress, setProgress] = useState(null);
   const [busy, loading] = useState(false);
   const [error, fail] = useState("");
   const [note, notify] = useState("");
   const [query, search] = useState("");
   const [path, setPath] = useState(
-    data.apiMapping?.path || defaultPath(existing?.data),
+    data.apiMapping?.path ||
+      existing?.recordsPath ||
+      defaultPath(existing?.data),
   );
   const [selection, select] = useState(data.apiMapping?.columns || null);
   const [collapsed, collapse] = useState(Boolean(existing));
@@ -292,6 +299,22 @@ export default function ApiStudio({
       hide(false);
     }
     if (changes.method === "POST") setMode("first");
+    if (
+      changes.method === "POST" ||
+      (changes.responseFormat &&
+        !["json", "auto"].includes(changes.responseFormat))
+    ) {
+      changes.pagination = undefined;
+      if (requestTab === "Pagination") section("Parameters");
+    }
+    if (
+      Object.hasOwn(changes, "pagination") &&
+      changes.pagination?.rowsPath !== form.pagination?.rowsPath
+    ) {
+      select(null);
+      setPath([]);
+      search("");
+    }
     if (Object.hasOwn(changes, "url") || changes.responseFormat) {
       changes.fileOptions = {};
       setOptions({});
@@ -334,6 +357,7 @@ export default function ApiStudio({
       method: form.method,
       responseFormat: form.responseFormat || "json",
       fileOptions: form.fileOptions || {},
+      pagination: form.pagination?.mode ? form.pagination : undefined,
       params: pairs(form.params, "Parameter"),
       headers,
       execution,
@@ -388,6 +412,8 @@ export default function ApiStudio({
     }
   }
   async function test() {
+    activeTest.current = new AbortController();
+    setProgress(null);
     loading(true);
     fail("");
     notify("");
@@ -406,7 +432,7 @@ export default function ApiStudio({
           input,
           upstream ? mode : null,
           confirm,
-          (resolved, approve) =>
+          (resolved, approve, budget) =>
             executeRequest(
               resolved,
               execution === "server",
@@ -420,6 +446,11 @@ export default function ApiStudio({
                     : true,
               undefined,
               form.name,
+              {
+                budget,
+                signal: activeTest.current.signal,
+                onProgress: setProgress,
+              },
             ),
           new URL(request.url).origin + " via " + execution,
         );
@@ -432,7 +463,7 @@ export default function ApiStudio({
           input,
         );
       setResult(next);
-      if (!selection) setPath(defaultPath(next.data));
+      if (!selection) setPath(next.recordsPath || defaultPath(next.data));
       search("");
       view(
         next.file
@@ -451,6 +482,8 @@ export default function ApiStudio({
       });
     } finally {
       loading(false);
+      setProgress(null);
+      activeTest.current = null;
     }
   }
   function saveDraft() {
@@ -660,7 +693,11 @@ export default function ApiStudio({
                   {[
                     "Parameters",
                     "Headers",
-                    ...(form.method === "POST" ? ["Body"] : []),
+                    ...(form.method === "POST"
+                      ? ["Body"]
+                      : ["json", "auto"].includes(form.responseFormat || "json")
+                        ? ["Pagination"]
+                        : []),
                   ].map((t) => (
                     <button
                       key={t}
@@ -668,10 +705,18 @@ export default function ApiStudio({
                       onClick={() => section(t)}
                     >
                       {t}
+                      {t === "Pagination" && form.pagination?.mode
+                        ? " (on)"
+                        : ""}
                     </button>
                   ))}
                 </nav>
-                {requestTab === "Body" ? (
+                {requestTab === "Pagination" ? (
+                  <PaginationSettings
+                    value={form.pagination}
+                    change={(pagination) => edit({ pagination })}
+                  />
+                ) : requestTab === "Body" ? (
                   <label>
                     JSON body
                     <textarea
@@ -751,8 +796,20 @@ export default function ApiStudio({
               {collapsed ? "Show request" : "Hide request"}
             </button>
             <strong>Response</strong>
+            {progress && (
+              <>
+                <span role="status">
+                  Page {progress.page} / {progress.rows.toLocaleString()} rows
+                  received
+                </span>
+                <button onClick={() => activeTest.current?.abort()}>
+                  Cancel
+                </button>
+              </>
+            )}
             {info && (
               <span>
+                {info.pages != null && info.pages + " pages / "}
                 {info.status && "HTTP " + info.status + " / "}
                 {info.elapsed} ms{" "}
                 {info.bytes != null &&
@@ -908,8 +965,8 @@ export default function ApiStudio({
                   ))}
                 </div>
                 <p>
-                  Rows start at 1. Include up to 1,000 data records per run. The
-                  last row is included.
+                  Rows start at 1. Include up to 50,000 data records per run.
+                  The last row is included.
                 </p>
                 <button className="as-primary" onClick={applyOptions}>
                   Apply settings
@@ -925,6 +982,8 @@ export default function ApiStudio({
                   "Service HTTP": info?.serviceStatus,
                   "Elapsed (ms)": info?.elapsed,
                   "Server (ms)": info?.serverTime,
+                  "Pages received": info?.pages,
+                  "Records received": info?.recordCount,
                   "Response bytes": info?.bytes,
                   Redirects: info?.redirects,
                   "Content-Type": info?.contentType,
@@ -1098,10 +1157,8 @@ export default function ApiStudio({
       <footer>
         <span>
           {payload
-            ? "Preview up to 100 rows / 250 detected fields. " +
-              (schema.count > 1000
-                ? "Select a smaller result to continue."
-                : "")
+            ? "Preview up to 100 rows. Detect up to 250 fields from the first 1,000 rows. " +
+              (schema.count > MAX_ROWS ? "Select up to 50,000 rows." : "")
             : "No response stored in pipeline versions."}
         </span>
         {payload && tab !== "Table" && (
@@ -1116,7 +1173,7 @@ export default function ApiStudio({
             !!fileIssue ||
             !payload ||
             !!problem ||
-            schema.count > 1000 ||
+            schema.count > MAX_ROWS ||
             (tab === "Table" && raw)
           }
         >

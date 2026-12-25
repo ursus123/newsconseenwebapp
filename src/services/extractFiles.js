@@ -1,7 +1,8 @@
+import { MAX_BYTES } from "./etlLimits.js";
 import { validateRows } from "./etl.js";
 
 export async function parseExtractFile(file, sheet) {
-  if (file.size > 4500000) throw Error("File exceeds 4.5 MB.");
+  if (file.size > MAX_BYTES) throw Error("File exceeds 32 MB.");
   if (/\.json$/i.test(file.name)) {
     const obj = JSON.parse(await file.text());
     return validateRows(
