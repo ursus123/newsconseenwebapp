@@ -522,8 +522,8 @@ function parseWhere(sql) {
 }
 
 // ── Virtual table executor ─────────────────────────────────────────────────
-async function executeVirtualTable(table, sql) {
-  const w = parseWhere(sql);
+export async function executeVirtualTable(table, sql) {
+  const w = typeof sql === "string" ? parseWhere(sql) : sql;
   let rows = [];
   let message = "";
 

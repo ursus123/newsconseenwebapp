@@ -84,7 +84,7 @@ export const ROLE_PERMISSIONS = {
       "TaxonomyAdmin",
       "DataModels",
       "DataReadiness",
-      "Pipelines",
+      "ETL", "Pipelines",
       "network",
       "Billing",
       "StockCounter",

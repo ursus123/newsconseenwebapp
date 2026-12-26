@@ -114,6 +114,7 @@ const NAV_CONFIG = {
     {
       section: "Intelligence",
       items: [
+        { name: "ETL", label: "ETL", icon: GitBranch },
         { name: "idjwi",              label: "Idjwi",                icon: Sparkles },
         { name: "agents",             label: "Agents",               icon: Brain, badge: "approvals" },
         { name: "alerts",             label: "Alerts",               icon: Bell, badge: "alerts" },
@@ -144,7 +145,6 @@ const NAV_CONFIG = {
         { name: "TaxonomyAdmin",  label: "Taxonomy Admin",  icon: Tags },
         { name: "Connectors",                               icon: Plug },
         { name: "Workflows",                                icon: Zap },
-        { name: "Pipelines",                                icon: GitBranch },
         { name: "DataModels",     label: "Data Models",     icon: GitBranch },
         { name: "Billing",                                  icon: CreditCard },
       ],
@@ -196,6 +196,7 @@ const NAV_CONFIG = {
     {
       section: "Intelligence",
       items: [
+        { name: "ETL", label: "ETL", icon: GitBranch },
         { name: "idjwi",              label: "Idjwi",                icon: Sparkles },
         { name: "agents",             label: "Agents",               icon: Brain, badge: "approvals" },
         { name: "alerts",             label: "Alerts",               icon: Bell, badge: "alerts" },

@@ -1,854 +1,1803 @@
-/**
- * Pipeline Builder — Newsconseen's primary data integration application.
- *
- * Workflow: Inputs → Transform → Preview → Deliver → Outputs
- * Architecture: Spark / Flink execution model (visual representation)
- * Persistence: per-enterprise localStorage (company_id scoped)
- */
-
-import React, { useState, useCallback } from "react";
-import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/use-toast";
+import { hints, SourcePicker, FileFields } from "./SourceFields";
+import "./Extract.css";
+import WebInput from "./WebInput";
+import ApiPanel from "./ApiPanel";
+import ConnectorPanel, { ProviderMark } from "./ConnectorPanel";
+import React, { useState } from "react";
 import {
-  GitBranch, Plus, Trash2, Play, X, ChevronRight,
-  Database, Filter, Merge, BarChart2, Brain, MapPin, Zap,
-  AlertTriangle, CheckCircle2, Copy,
-  ArrowRight, Layers, RefreshCw, Loader2, Download, Globe, Activity, Code2,
+  ReactFlow,
+  ReactFlowProvider,
+  Background,
+  Controls,
+  NodeToolbar,
+  Handle,
+  Position,
+  MarkerType,
+  applyNodeChanges,
+  applyEdgeChanges,
+  useReactFlow,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import {
+  Filter,
+  Merge,
+  BarChart2,
+  Brain,
+  MapPin,
+  Zap,
+  Layers,
+  Download,
+  Globe,
+  Activity,
+  CheckCircle2,
+  Plug,
+  Table2,
+  FolderOpen,
+  Earth,
+  HardDrive,
+  Database,
+  BookOpen,
+  Code2,
+  ListFilter,
+  Warehouse,
+  ChartColumn,
+  Package,
+  Archive,
+  Trash2,
+  X,
+  Plus,
+  Play,
+  Save,
+  Workflow,
+  Undo2,
+  Redo2,
+  Pencil,
+  CopyPlus,
+  MoreHorizontal,
+  Unlink,
+  TextCursorInput,
+  Copy,
+  ClipboardPaste,
 } from "lucide-react";
-
-// ── Node type catalogue ───────────────────────────────────────────────────────
+import {
+  draftKinds,
+  multiInput,
+  stage,
+  step,
+  pipeline,
+  canLink,
+  linkError,
+  inputName,
+  isPython,
+  inputLimits,
+  connectedScript,
+} from "@/services/etlGraph";
+import { displayEdges, edgeUnderPointer } from "./Connections";
+import "../ETLCanvas.css";
 
 const NODE_TYPES = {
-  // ── Inputs ──────────────────────────────────────────────────────────────────
   source: {
     label: "Data Source",
     group: "Input",
     icon: Database,
-    color: "text-blue-600",
-    bg: "bg-blue-50",
-    border: "border-blue-200",
-    badgeBg: "bg-blue-100",
-    badgeText: "text-blue-700",
     description: "Read from a raw_* or analytics table",
     configFields: [
-      { key: "table", label: "Table", type: "select", options: [
-        "raw_people","raw_enterprises","raw_products","raw_tasks",
-        "raw_transactions","raw_services","raw_relationships",
-        "raw_addresses","raw_ml_predictions",
-        "analytics.people_summary","analytics.enterprise_summary",
-        "analytics.product_summary","analytics.transaction_summary",
-        "analytics.task_summary",
-      ]},
-      { key: "filter", label: "Pre-filter (SQL WHERE)", type: "text", placeholder: "status = 'active'" },
-      { key: "limit",  label: "Row limit",               type: "number", placeholder: "10000" },
+      {
+        key: "table",
+        label: "Table",
+        type: "select",
+        options: [
+          "raw_people",
+          "raw_enterprises",
+          "raw_products",
+          "raw_tasks",
+          "raw_transactions",
+          "raw_services",
+          "raw_relationships",
+          "raw_addresses",
+          "raw_ml_predictions",
+          "analytics.people_summary",
+          "analytics.enterprise_summary",
+          "analytics.product_summary",
+          "analytics.transaction_summary",
+          "analytics.task_summary",
+        ],
+      },
+      {
+        key: "filter",
+        label: "Pre-filter (SQL WHERE)",
+        type: "text",
+        placeholder: "status = 'active'",
+      },
+      {
+        key: "limit",
+        label: "Row limit",
+        type: "number",
+        placeholder: "10000",
+      },
     ],
   },
   connector: {
     label: "External Connector",
     group: "Input",
     icon: Globe,
-    color: "text-cyan-600",
-    bg: "bg-cyan-50",
-    border: "border-cyan-200",
-    badgeBg: "bg-cyan-100",
-    badgeText: "text-cyan-700",
     description: "Pull data from an external API or connector",
     configFields: [
-      { key: "connector", label: "Connector", type: "select", options: [
-        "REST API","PostgreSQL","MySQL","MongoDB","Salesforce",
-        "Google Sheets","Snowflake","BigQuery","S3","SFTP",
-      ]},
-      { key: "url",  label: "Connection / URL", type: "text" },
-      { key: "auth", label: "Auth method",       type: "select", options: ["API Key","OAuth 2","Basic","None"] },
+      {
+        key: "connector",
+        label: "Connector",
+        type: "select",
+        options: [
+          "REST API",
+          "PostgreSQL",
+          "MySQL",
+          "MongoDB",
+          "Salesforce",
+          "Google Sheets",
+          "Snowflake",
+          "BigQuery",
+          "S3",
+          "SFTP",
+        ],
+      },
+      { key: "url", label: "Connection / URL", type: "text" },
+      {
+        key: "auth",
+        label: "Auth method",
+        type: "select",
+        options: ["API Key", "OAuth 2", "Basic", "None"],
+      },
     ],
   },
 
-  // ── Transforms ──────────────────────────────────────────────────────────────
   filter: {
     label: "Filter",
     group: "Transform",
     icon: Filter,
-    color: "text-emerald-600",
-    bg: "bg-emerald-50",
-    border: "border-emerald-200",
-    badgeBg: "bg-emerald-100",
-    badgeText: "text-emerald-700",
     description: "Keep rows matching a condition",
     configFields: [
-      { key: "column",   label: "Column",    type: "text",   placeholder: "status" },
-      { key: "operator", label: "Operator",  type: "select", options: ["=","!=",">","<",">=","<=","IN","NOT IN","IS NULL","IS NOT NULL","CONTAINS"] },
-      { key: "value",    label: "Value",     type: "text",   placeholder: "active" },
+      { key: "column", label: "Column", type: "text", placeholder: "status" },
+      {
+        key: "operator",
+        label: "Operator",
+        type: "select",
+        options: [
+          "=",
+          "!=",
+          ">",
+          "<",
+          ">=",
+          "<=",
+          "IN",
+          "NOT IN",
+          "IS NULL",
+          "IS NOT NULL",
+          "CONTAINS",
+        ],
+      },
+      { key: "value", label: "Value", type: "text", placeholder: "active" },
     ],
   },
   join: {
     label: "Join",
     group: "Transform",
     icon: Merge,
-    color: "text-violet-600",
-    bg: "bg-violet-50",
-    border: "border-violet-200",
-    badgeBg: "bg-violet-100",
-    badgeText: "text-violet-700",
     description: "Join two streams on a key column",
     configFields: [
-      { key: "join_type",   label: "Join type",    type: "select", options: ["INNER","LEFT","RIGHT","FULL OUTER","CROSS"] },
-      { key: "left_key",   label: "Left key",     type: "text",   placeholder: "id" },
-      { key: "right_key",  label: "Right key",    type: "text",   placeholder: "person_id" },
-      { key: "right_table",label: "Right table",  type: "text",   placeholder: "raw_enterprises" },
+      {
+        key: "join_type",
+        label: "Join type",
+        type: "select",
+        options: ["INNER", "LEFT", "RIGHT", "FULL OUTER", "CROSS"],
+      },
+      { key: "left_key", label: "Left key", type: "text", placeholder: "id" },
+      {
+        key: "right_key",
+        label: "Right key",
+        type: "text",
+        placeholder: "person_id",
+      },
+      {
+        key: "right_table",
+        label: "Right table",
+        type: "text",
+        placeholder: "raw_enterprises",
+      },
     ],
   },
   aggregate: {
     label: "Aggregate",
     group: "Transform",
     icon: BarChart2,
-    color: "text-amber-600",
-    bg: "bg-amber-50",
-    border: "border-amber-200",
-    badgeBg: "bg-amber-100",
-    badgeText: "text-amber-700",
     description: "Group by columns and compute metrics",
     configFields: [
-      { key: "group_by",   label: "Group by (comma separated)", type: "text", placeholder: "person_type, status" },
-      { key: "metrics",    label: "Metrics (SQL expressions)",  type: "textarea", placeholder: "COUNT(*) AS count, SUM(amount) AS revenue, AVG(amount) AS avg_amount" },
+      {
+        key: "group_by",
+        label: "Group by (comma separated)",
+        type: "text",
+        placeholder: "person_type, status",
+      },
+      {
+        key: "metrics",
+        label: "Metrics (SQL expressions)",
+        type: "textarea",
+        placeholder:
+          "COUNT(*) AS count, SUM(amount) AS revenue, AVG(amount) AS avg_amount",
+      },
     ],
   },
   rename: {
     label: "Rename / Select",
     group: "Transform",
     icon: Code2,
-    color: "text-indigo-600",
-    bg: "bg-indigo-50",
-    border: "border-indigo-200",
-    badgeBg: "bg-indigo-100",
-    badgeText: "text-indigo-700",
     description: "Select, rename, or cast columns",
     configFields: [
-      { key: "expressions", label: "Column expressions (SQL SELECT list)", type: "textarea", placeholder: "id, full_name AS name, CAST(amount AS FLOAT) AS amount_float" },
+      {
+        key: "expressions",
+        label: "Column expressions (SQL SELECT list)",
+        type: "textarea",
+        placeholder:
+          "id, full_name AS name, CAST(amount AS FLOAT) AS amount_float",
+      },
     ],
   },
   ml_model: {
     label: "ML Model",
     group: "Transform",
     icon: Brain,
-    color: "text-rose-600",
-    bg: "bg-rose-50",
-    border: "border-rose-200",
-    badgeBg: "bg-rose-100",
-    badgeText: "text-rose-700",
     description: "Run an ML model over the data stream",
     configFields: [
-      { key: "model", label: "Model", type: "select", options: [
-        "retention-risk","staffing-forecast","ltv-segmentation","shift-demand","custom",
-      ]},
-      { key: "custom_endpoint", label: "Custom endpoint (if custom)", type: "text", placeholder: "my-model" },
-      { key: "output_column",   label: "Score column name",           type: "text", placeholder: "risk_score" },
+      {
+        key: "model",
+        label: "Model",
+        type: "select",
+        options: [
+          "retention-risk",
+          "staffing-forecast",
+          "ltv-segmentation",
+          "shift-demand",
+          "custom",
+        ],
+      },
+      {
+        key: "custom_endpoint",
+        label: "Custom endpoint (if custom)",
+        type: "text",
+        placeholder: "my-model",
+      },
+      {
+        key: "output_column",
+        label: "Score column name",
+        type: "text",
+        placeholder: "risk_score",
+      },
     ],
   },
   geo: {
     label: "Geospatial",
     group: "Transform",
     icon: MapPin,
-    color: "text-teal-600",
-    bg: "bg-teal-50",
-    border: "border-teal-200",
-    badgeBg: "bg-teal-100",
-    badgeText: "text-teal-700",
     description: "Geocode addresses, compute distances, or cluster locations",
     configFields: [
-      { key: "operation",    label: "Operation",      type: "select", options: ["Geocode addresses","DBSCAN clustering","Distance matrix","Nearest neighbours","H3 indexing"] },
-      { key: "address_col",  label: "Address column", type: "text",   placeholder: "address" },
-      { key: "lat_col",      label: "Lat column",     type: "text",   placeholder: "latitude" },
-      { key: "lon_col",      label: "Lon column",     type: "text",   placeholder: "longitude" },
+      {
+        key: "operation",
+        label: "Operation",
+        type: "select",
+        options: [
+          "Geocode addresses",
+          "DBSCAN clustering",
+          "Distance matrix",
+          "Nearest neighbours",
+          "H3 indexing",
+        ],
+      },
+      {
+        key: "address_col",
+        label: "Address column",
+        type: "text",
+        placeholder: "address",
+      },
+      {
+        key: "lat_col",
+        label: "Lat column",
+        type: "text",
+        placeholder: "latitude",
+      },
+      {
+        key: "lon_col",
+        label: "Lon column",
+        type: "text",
+        placeholder: "longitude",
+      },
     ],
   },
   llm: {
     label: "LLM Transform",
     group: "Transform",
     icon: Zap,
-    color: "text-purple-600",
-    bg: "bg-purple-50",
-    border: "border-purple-200",
-    badgeBg: "bg-purple-100",
-    badgeText: "text-purple-700",
     description: "Apply a tenant-approved advisor prompt to each row",
     configFields: [
-      { key: "model",        label: "Advisor model",       type: "select", options: ["automatic","claude-sonnet-4-6","claude-haiku-4-5","claude-opus-4-6"] },
-      { key: "input_column", label: "Input column",        type: "text",   placeholder: "notes" },
-      { key: "output_column",label: "Output column name",  type: "text",   placeholder: "sentiment" },
-      { key: "prompt",       label: "Prompt template",     type: "textarea", placeholder: "Classify the sentiment of this text as positive, neutral, or negative: {{input}}" },
+      {
+        key: "model",
+        label: "Advisor model",
+        type: "select",
+        options: [
+          "automatic",
+          "claude-sonnet-4-6",
+          "claude-haiku-4-5",
+          "claude-opus-4-6",
+        ],
+      },
+      {
+        key: "input_column",
+        label: "Input column",
+        type: "text",
+        placeholder: "notes",
+      },
+      {
+        key: "output_column",
+        label: "Output column name",
+        type: "text",
+        placeholder: "sentiment",
+      },
+      {
+        key: "prompt",
+        label: "Prompt template",
+        type: "textarea",
+        placeholder:
+          "Classify the sentiment of this text as positive, neutral, or negative: {{input}}",
+      },
     ],
   },
 
-  // ── Outputs ──────────────────────────────────────────────────────────────────
   output_table: {
     label: "Write to Table",
     group: "Output",
     icon: Database,
-    color: "text-slate-600",
-    bg: "bg-slate-50",
-    border: "border-slate-200",
-    badgeBg: "bg-slate-100",
-    badgeText: "text-slate-700",
     description: "Write results to an analytics table",
     configFields: [
-      { key: "target",  label: "Target table",  type: "text",   placeholder: "analytics.my_custom_summary" },
-      { key: "mode",    label: "Write mode",    type: "select", options: ["REPLACE","APPEND","UPSERT"] },
-      { key: "key_col", label: "Upsert key column (if UPSERT)", type: "text", placeholder: "id" },
+      {
+        key: "target",
+        label: "Target table",
+        type: "text",
+        placeholder: "analytics.my_custom_summary",
+      },
+      {
+        key: "mode",
+        label: "Write mode",
+        type: "select",
+        options: ["REPLACE", "APPEND", "UPSERT"],
+      },
+      {
+        key: "key_col",
+        label: "Upsert key column (if UPSERT)",
+        type: "text",
+        placeholder: "id",
+      },
     ],
   },
   export: {
     label: "Export",
     group: "Output",
     icon: Download,
-    color: "text-orange-600",
-    bg: "bg-orange-50",
-    border: "border-orange-200",
-    badgeBg: "bg-orange-100",
-    badgeText: "text-orange-700",
     description: "Export results to CSV, Excel, or a webhook",
     configFields: [
-      { key: "format",  label: "Format",       type: "select", options: ["CSV","Excel","JSON","Webhook","Email"] },
-      { key: "target",  label: "Destination",  type: "text",   placeholder: "email@example.com or https://webhook.url" },
+      {
+        key: "format",
+        label: "Format",
+        type: "select",
+        options: ["CSV", "Excel", "JSON", "Webhook", "Email"],
+      },
+      {
+        key: "target",
+        label: "Destination",
+        type: "text",
+        placeholder: "email@example.com or https://webhook.url",
+      },
     ],
   },
   alert: {
     label: "Alert",
     group: "Output",
     icon: Activity,
-    color: "text-red-600",
-    bg: "bg-red-50",
-    border: "border-red-200",
-    badgeBg: "bg-red-100",
-    badgeText: "text-red-700",
     description: "Send alerts when conditions are met",
     configFields: [
-      { key: "channel",   label: "Channel",   type: "select", options: ["WhatsApp","Email","SMS","Slack","In-app"] },
-      { key: "condition", label: "Condition", type: "text",   placeholder: "risk_score > 0.8" },
-      { key: "recipient", label: "Recipient", type: "text",   placeholder: "+27821234567 or user@email.com" },
-      { key: "message",   label: "Message template", type: "textarea", placeholder: "High risk detected for {{full_name}}: score {{risk_score}}" },
+      {
+        key: "channel",
+        label: "Channel",
+        type: "select",
+        options: ["WhatsApp", "Email", "SMS", "Slack", "In-app"],
+      },
+      {
+        key: "condition",
+        label: "Condition",
+        type: "text",
+        placeholder: "risk_score > 0.8",
+      },
+      {
+        key: "recipient",
+        label: "Recipient",
+        type: "text",
+        placeholder: "+27821234567 or user@email.com",
+      },
+      {
+        key: "message",
+        label: "Message template",
+        type: "textarea",
+        placeholder:
+          "High risk detected for {{full_name}}: score {{risk_score}}",
+      },
     ],
   },
 };
 
-const GROUPS = ["Input", "Transform", "Output"];
-
-const GROUP_COLORS = {
-  Input:     { header: "bg-blue-600",    badge: "bg-blue-100 text-blue-800" },
-  Transform: { header: "bg-violet-600",  badge: "bg-violet-100 text-violet-800" },
-  Output:    { header: "bg-slate-700",   badge: "bg-slate-100 text-slate-800" },
+const types = {
+  ...Object.fromEntries(
+    Object.entries(NODE_TYPES)
+      .filter(([key]) => !["source", "connector"].includes(key))
+      .map(([key, item]) => [key, [item.label, item.icon]]),
+  ),
+  union: ["Union", Layers],
+  validate: ["Validate fields", CheckCircle2],
+  api: ["APIs", Globe],
+  web: ["Web", Earth],
+  connector: ["Connectors", Plug],
+  file: ["Files", FolderOpen],
+  database: ["Database", Database],
+  table: ["App or master table", Table2],
+  warehouseInput: ["Data Warehouse", Warehouse],
+  pythonInput: ["Python Notebook", BookOpen],
+  snapshot: ["Saved dataset", HardDrive],
+  Python: ["Python notebook", BookOpen],
+  SQL: ["SQL query", Code2],
+  Visual: ["Filter & deduplicate", ListFilter],
+  warehouse: ["Data Warehouse", Warehouse],
+  report: ["Reports", ChartColumn],
+  products: ["Update products", Package],
+  raw: ["Raw snapshot", Archive],
 };
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function makeNode(type) {
-  return {
-    id:     `node_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    type,
-    label:  NODE_TYPES[type]?.label || type,
-    config: {},
-    valid:  false,
-  };
-}
-
-function makePipeline(name) {
-  return {
-    id:          `pipe_${Date.now()}`,
-    name:        name || "Untitled Pipeline",
-    description: "",
-    nodes:       [],
-    createdAt:   new Date().toISOString(),
-    updatedAt:   new Date().toISOString(),
-    version:     1,
-  };
-}
-
-function validateNode(node) {
-  const def = NODE_TYPES[node.type];
-  if (!def) return false;
-  const required = def.configFields?.filter(f => !f.placeholder?.startsWith("(")) || [];
-  // source requires table, filter requires column+operator
-  if (node.type === "source") return !!node.config.table;
-  if (node.type === "filter") return !!(node.config.column && node.config.operator);
-  if (node.type === "output_table") return !!node.config.target;
-  if (node.type === "llm") return !!(node.config.input_column && node.config.prompt);
-  return true;
-}
-
-// ── NodeCard ──────────────────────────────────────────────────────────────────
-
-function NodeCard({ node, index, isSelected, isFirst, isLast, onSelect, onDelete, onMoveLeft, onMoveRight }) {
-  const def = NODE_TYPES[node.type];
-  if (!def) return null;
-  const Icon = def.icon;
-  const isValid = validateNode(node);
-
+const groups = {
+  source: "Extract",
+  transform: "Transform",
+  destination: "Load",
+};
+function SymbolIcon({ kind }) {
+  const Icon = types[kind][1];
   return (
-    <div className="flex items-center">
-      {/* Connector line from previous */}
-      {!isFirst && (
-        <div className="flex items-center shrink-0 w-8">
-          <div className="flex-1 h-0.5 bg-slate-300" />
-          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 -ml-1" />
-        </div>
+    <span data-kind={kind} className={"flow-symbol flow-" + stage(kind)}>
+      <Icon size={17} />
+    </span>
+  );
+}
+function Block({ data, selected }) {
+  const { kind } = data,
+    group = isPython(kind) && !data.connectedInput ? "source" : stage(kind);
+  const detail = draftKinds.includes(kind)
+    ? "Design only"
+    : data.caption ||
+      (group === "source"
+        ? isPython(kind)
+          ? "Generate with pandas"
+          : kind === "web"
+            ? "Website or download"
+            : data.source || "Choose source"
+        : isPython(kind)
+          ? "Python · pandas"
+          : kind === "SQL"
+            ? "SQLite"
+            : kind === "Visual"
+              ? "Prepare rows"
+              : group === "transform"
+                ? data.column ||
+                  data.group_by ||
+                  data.join_type ||
+                  "Configure step"
+                : kind === "products"
+                  ? "Descriptions only"
+                  : "New snapshot");
+  return (
+    <div className={"flow-card " + (selected ? "active" : "")}>
+      {inputLimits(data)[1] > 0 && (
+        <Handle
+          type="target"
+          position={Position.Left}
+          data-reason={data.linkIssue}
+          title={data.linkIssue || "Input · drop a connection here"}
+          className={
+            data.linkIssue === undefined
+              ? ""
+              : data.linkIssue
+                ? "blocked"
+                : "available"
+          }
+        />
       )}
-
-      {/* Node box */}
-      <div
-        onClick={() => onSelect(node.id)}
-        className={`relative flex flex-col items-center gap-1.5 p-3 rounded-xl border-2 cursor-pointer transition-all min-w-[100px] max-w-[120px] shadow-sm
-          ${isSelected ? `${def.border} ring-2 ring-offset-1 ring-blue-400` : `${def.border} hover:shadow-md`}
-          ${def.bg}
-        `}
-      >
-        {/* Delete button */}
-        <button
-          onClick={(e) => { e.stopPropagation(); onDelete(node.id); }}
-          className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-white border border-slate-200 flex items-center justify-center shadow-sm hover:bg-rose-50 hover:border-rose-300 transition-colors"
-        >
-          <X className="w-3 h-3 text-slate-400 hover:text-rose-600" />
-        </button>
-
-        {/* Valid indicator */}
-        <div className="absolute -top-2 -left-2">
-          {isValid
-            ? <CheckCircle2 className="w-4 h-4 text-emerald-500 bg-white rounded-full" />
-            : <AlertTriangle className="w-4 h-4 text-amber-500 bg-white rounded-full" />
-          }
-        </div>
-
-        <div className={`w-10 h-10 rounded-xl ${def.bg} border ${def.border} flex items-center justify-center`}>
-          <Icon className={`w-5 h-5 ${def.color}`} />
-        </div>
-        <p className="text-[11px] font-bold text-slate-700 text-center leading-tight">{node.label || def.label}</p>
-        <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full ${def.badgeBg} ${def.badgeText} uppercase tracking-wide`}>
-          {def.group}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-// ── NodeConfigPanel ────────────────────────────────────────────────────────────
-
-function NodeConfigPanel({ node, onChange, onClose, companyId }) {
-  const def = NODE_TYPES[node.type];
-  if (!def) return null;
-  const Icon = def.icon;
-  const isValid = validateNode(node);
-
-  const set = (key, val) => {
-    const newConfig = { ...node.config, [key]: val };
-    // Auto-inject company_id WHERE filter when a source table is selected.
-    // This ensures pipelines built by org admins are always scoped to their
-    // own data — prevents cross-tenant data access if/when real execution runs.
-    if (node.type === "source" && key === "table" && val && companyId && companyId !== "default") {
-      const scopeClause = `company_id = '${companyId}'`;
-      const existing = (newConfig.filter || "").trim();
-      if (!existing) {
-        newConfig.filter = scopeClause;
-      } else if (!existing.includes("company_id")) {
-        newConfig.filter = `${scopeClause} AND (${existing})`;
-      }
-    }
-    onChange({ ...node, config: newConfig });
-  };
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden">
-      {/* Header */}
-      <div className={`flex items-center gap-3 px-4 py-3 ${def.bg} border-b ${def.border}`}>
-        <div className={`w-8 h-8 rounded-lg bg-white ${def.border} border flex items-center justify-center`}>
-          <Icon className={`w-4 h-4 ${def.color}`} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <input
-            value={node.label || ""}
-            onChange={e => onChange({ ...node, label: e.target.value })}
-            placeholder={def.label}
-            className="text-sm font-bold text-slate-800 bg-transparent border-none outline-none w-full"
-          />
-          <p className="text-[10px] text-slate-500">{def.description}</p>
-        </div>
-        <div className="flex items-center gap-1">
-          {isValid
-            ? <span className="flex items-center gap-1 text-[10px] text-emerald-700 font-semibold"><CheckCircle2 className="w-3.5 h-3.5" /> Valid</span>
-            : <span className="flex items-center gap-1 text-[10px] text-amber-700 font-semibold"><AlertTriangle className="w-3.5 h-3.5" /> Configure</span>
-          }
-          <button onClick={onClose} className="ml-2 text-slate-400 hover:text-slate-600">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Fields */}
-      <div className="p-4 space-y-3">
-        {def.configFields?.map(field => (
-          <div key={field.key}>
-            <label className="text-xs font-semibold text-slate-600 block mb-1">{field.label}</label>
-            {field.type === "select" ? (
-              <select
-                value={node.config[field.key] || ""}
-                onChange={e => set(field.key, e.target.value)}
-                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
-              >
-                <option value="">— select —</option>
-                {field.options?.map(o => <option key={o} value={o}>{o}</option>)}
-              </select>
-            ) : field.type === "textarea" ? (
-              <textarea
-                value={node.config[field.key] || ""}
-                onChange={e => set(field.key, e.target.value)}
-                rows={3}
-                placeholder={field.placeholder}
-                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-300 resize-y"
-              />
-            ) : (
-              <input
-                type={field.type || "text"}
-                value={node.config[field.key] || ""}
-                onChange={e => set(field.key, e.target.value)}
-                placeholder={field.placeholder}
-                className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
-              />
-            )}
-          </div>
-        ))}
-
-        {/* Scope badge — source nodes always show which tenant they're filtered to */}
-        {node.type === "source" && node.config.table && companyId && companyId !== "default" && (
-          <div className="flex items-center gap-1.5 mt-1 px-2 py-1.5 bg-emerald-50 border border-emerald-100 rounded-lg">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <p className="text-[10px] text-emerald-700 font-medium leading-tight">
-              Scoped to your organisation — <span className="font-mono">{`company_id = '${companyId}'`}</span> is enforced at execution.
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ── AddNodePalette ─────────────────────────────────────────────────────────────
-
-function AddNodePalette({ onAdd, onClose }) {
-  return (
-    <div className="bg-white border border-slate-200 rounded-2xl shadow-xl p-4 w-full max-w-2xl">
-      <div className="flex items-center gap-2 mb-4">
-        <Plus className="w-4 h-4 text-slate-500" />
-        <h3 className="text-sm font-bold text-slate-700">Add Node</h3>
-        <button onClick={onClose} className="ml-auto text-slate-400 hover:text-slate-600">
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-      <div className="space-y-4">
-        {GROUPS.map(group => {
-          const nodesInGroup = Object.entries(NODE_TYPES).filter(([, def]) => def.group === group);
-          const gc = GROUP_COLORS[group];
-          return (
-            <div key={group}>
-              <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold text-white mb-2 ${gc.header}`}>
-                {group}
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {nodesInGroup.map(([type, def]) => {
-                  const Icon = def.icon;
-                  return (
-                    <button
-                      key={type}
-                      onClick={() => onAdd(type)}
-                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border ${def.border} ${def.bg} hover:shadow-md transition-all text-left`}
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-white border border-white/50 flex items-center justify-center shrink-0">
-                        <Icon className={`w-4 h-4 ${def.color}`} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-700 leading-tight">{def.label}</p>
-                        <p className="text-[10px] text-slate-400 leading-tight mt-0.5 line-clamp-1">{def.description}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── PipelineBuilder (main export) ─────────────────────────────────────────────
-
-export default function PipelineBuilder({ currentUser }) {
-  const cid = currentUser?.company_id || "default";
-  const storageKey = `pipelines_${cid}`;
-
-  const loadPipelines = () => {
-    try { return JSON.parse(localStorage.getItem(storageKey) || "[]"); } catch { return []; }
-  };
-
-  const [pipelines, setPipelines] = useState(loadPipelines);
-  const [activePipeline, setActivePipeline] = useState(null);
-  const [selectedNodeId, setSelectedNodeId] = useState(null);
-  const [showPalette, setShowPalette] = useState(false);
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [running, setRunning] = useState(false);
-  const [runResult, setRunResult] = useState(null);
-  const { toast } = useToast();
-
-  const savePipelines = (updated) => {
-    setPipelines(updated);
-    localStorage.setItem(storageKey, JSON.stringify(updated));
-  };
-
-  const createPipeline = () => {
-    if (!newName.trim()) return;
-    const p = makePipeline(newName.trim());
-    const updated = [...pipelines, p];
-    savePipelines(updated);
-    setActivePipeline(p);
-    setNewName("");
-    setShowNewForm(false);
-  };
-
-  const deletePipeline = (id) => {
-    const updated = pipelines.filter(p => p.id !== id);
-    savePipelines(updated);
-    if (activePipeline?.id === id) setActivePipeline(null);
-  };
-
-  const duplicatePipeline = (p) => {
-    const copy = { ...p, id: `pipe_${Date.now()}`, name: `${p.name} (copy)`, createdAt: new Date().toISOString() };
-    const updated = [...pipelines, copy];
-    savePipelines(updated);
-  };
-
-  // Sync activePipeline changes back to list
-  const updateActivePipeline = useCallback((changes) => {
-    const updated = { ...activePipeline, ...changes, updatedAt: new Date().toISOString() };
-    setActivePipeline(updated);
-    const updatedList = pipelines.map(p => p.id === updated.id ? updated : p);
-    savePipelines(updatedList);
-  }, [activePipeline, pipelines]);
-
-  const addNode = (type) => {
-    const node = makeNode(type);
-    const nodes = [...(activePipeline.nodes || []), node];
-    updateActivePipeline({ nodes });
-    setSelectedNodeId(node.id);
-    setShowPalette(false);
-  };
-
-  const deleteNode = (nodeId) => {
-    const nodes = (activePipeline.nodes || []).filter(n => n.id !== nodeId);
-    updateActivePipeline({ nodes });
-    if (selectedNodeId === nodeId) setSelectedNodeId(null);
-  };
-
-  const updateNode = (updated) => {
-    const nodes = (activePipeline.nodes || []).map(n => n.id === updated.id ? updated : n);
-    updateActivePipeline({ nodes });
-  };
-
-  const runPipeline = async () => {
-    setRunning(true);
-    setRunResult(null);
-    // Simulate validation + execution
-    await new Promise(r => setTimeout(r, 1200));
-    const nodes = activePipeline.nodes || [];
-    const invalid = nodes.filter(n => !validateNode(n));
-    if (invalid.length > 0) {
-      setRunResult({ status: "error", message: `${invalid.length} node(s) have missing configuration.` });
-    } else if (nodes.length < 2) {
-      setRunResult({ status: "error", message: "Pipeline needs at least one input and one output node." });
-    } else {
-      setRunResult({
-        status: "success",
-        message: `Pipeline validated — ${nodes.length} nodes, 0 errors. Ready for deployment.`,
-        nodes: nodes.length,
-      });
-    }
-    setRunning(false);
-  };
-
-  const selectedNode = activePipeline?.nodes?.find(n => n.id === selectedNodeId);
-  const totalNodes = activePipeline?.nodes?.length || 0;
-  const invalidCount = (activePipeline?.nodes || []).filter(n => !validateNode(n)).length;
-  const isReady = totalNodes >= 2 && invalidCount === 0;
-
-  // ── No pipeline selected — show list ─────────────────────────────────────────
-  if (!activePipeline) {
-    return (
-      <div className="bg-white border border-slate-100 rounded-2xl p-6 shadow-sm">
-        {/* Builder header */}
-        <div className="flex items-start justify-between gap-4 flex-wrap mb-6">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <GitBranch className="w-5 h-5 text-indigo-600" />
-              <h2 className="text-base font-black text-slate-800">Pipeline Builder</h2>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Beta</span>
-            </div>
-            <p className="text-xs text-slate-500 max-w-2xl">
-              Build data integration pipelines with a point-and-click interface. Connect raw sources to transforms and outputs.
-              Powered by Spark / Flink — type-safe functions with immediate error flagging.
-            </p>
-          </div>
-          <Button
-            onClick={() => setShowNewForm(true)}
-            className="bg-indigo-600 hover:bg-indigo-700 rounded-xl"
-          >
-            <Plus className="w-4 h-4 mr-2" /> New Pipeline
-          </Button>
-        </div>
-
-        {/* Architecture badges */}
-        <div className="flex flex-wrap gap-2 mb-6">
-          {["Spark execution","Flink streaming","Type-safe transforms","LLM support","ML models","Geospatial","Version control","Auto-prune"].map(b => (
-            <span key={b} className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
-              {b}
-            </span>
-          ))}
-        </div>
-
-        {/* New pipeline form */}
-        {showNewForm && (
-          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 mb-4 flex gap-3 items-center">
-            <input
-              value={newName}
-              onChange={e => setNewName(e.target.value)}
-              onKeyDown={e => e.key === "Enter" && createPipeline()}
-              placeholder="Pipeline name…"
-              autoFocus
-              className="flex-1 border border-indigo-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
-            />
-            <Button onClick={createPipeline} disabled={!newName.trim()} className="bg-indigo-600 hover:bg-indigo-700 rounded-lg">
-              Create
-            </Button>
-            <button onClick={() => setShowNewForm(false)} className="text-slate-400 hover:text-slate-600">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Pipeline list */}
-        {pipelines.length === 0 ? (
-          <div className="border border-dashed border-slate-200 rounded-xl p-10 text-center">
-            <GitBranch className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-            <p className="text-sm font-semibold text-slate-500">No pipelines yet</p>
-            <p className="text-xs text-slate-400 mt-1 mb-4">Create your first data integration pipeline.</p>
-            <Button variant="outline" onClick={() => setShowNewForm(true)} className="rounded-xl">
-              <Plus className="w-4 h-4 mr-2" /> New Pipeline
-            </Button>
-          </div>
+      <small>
+        {groups[group]} {data.runState && " · " + data.runState}
+      </small>
+      <div>
+        {["database", "connector"].includes(kind) && data.providerId ? (
+          <ProviderMark id={data.providerId} category={data.category} />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {pipelines.map(p => {
-              const nodeCount = p.nodes?.length || 0;
-              const inv = (p.nodes || []).filter(n => !validateNode(n)).length;
-              return (
-                <div
-                  key={p.id}
-                  className="border border-slate-100 rounded-xl p-4 hover:border-indigo-200 hover:shadow-sm transition-all cursor-pointer group"
-                  onClick={() => { setActivePipeline(p); setSelectedNodeId(null); setRunResult(null); }}
-                >
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <GitBranch className="w-4 h-4 text-indigo-500 shrink-0" />
-                      <p className="text-sm font-bold text-slate-800 truncate">{p.name}</p>
-                    </div>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                      <button
-                        onClick={e => { e.stopPropagation(); duplicatePipeline(p); }}
-                        className="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-600"
-                        title="Duplicate"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={e => { e.stopPropagation(); deletePipeline(p.id); }}
-                        className="p-1 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 text-xs text-slate-400">
-                    <span>{nodeCount} node{nodeCount !== 1 ? "s" : ""}</span>
-                    {inv > 0
-                      ? <span className="flex items-center gap-1 text-amber-600"><AlertTriangle className="w-3 h-3" /> {inv} unconfigured</span>
-                      : nodeCount > 0
-                        ? <span className="flex items-center gap-1 text-emerald-600"><CheckCircle2 className="w-3 h-3" /> Ready</span>
-                        : null
-                    }
-                    <span className="ml-auto">v{p.version}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <SymbolIcon kind={kind} />
         )}
+        <div>
+          <strong>{data.alias || data.providerName || types[kind][0]}</strong>
+          <span title={detail}>
+            {data.sourceLabel
+              ? [
+                  data.caption !== data.providerName ? data.caption : null,
+                  data.sourceLabel,
+                ]
+                  .filter(Boolean)
+                  .join(" / ")
+              : detail}
+          </span>
+        </div>
       </div>
+      {group !== "destination" && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          title="Output · drag to an input or empty space"
+        />
+      )}
+    </div>
+  );
+}
+const nodeTypes = { step: Block };
+const defaults = {
+  type: "smoothstep",
+  markerEnd: { type: MarkerType.ArrowClosed, color: "#518b8d" },
+  style: { stroke: "#518b8d", strokeWidth: 2 },
+};
+export default function PipelineBuilder(props) {
+  return (
+    <ReactFlowProvider>
+      <Board {...props} />
+    </ReactFlowProvider>
+  );
+}
+function Board({
+  graph,
+  execution = {},
+  change: commit,
+  onCloneInputs,
+  busy,
+  run,
+  save,
+
+  previewStep,
+  sources,
+  datasets,
+  notebooks,
+  company,
+  files,
+  onFile,
+  onConnector,
+  onApiPreview,
+  inputFor,
+}) {
+  const { nodes, edges } = graph;
+  const [linkStart, setLinkStart] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [suggest, setSuggest] = useState(null);
+  const [hover, setHover] = useState(null);
+  const [selected, select] = useState(null);
+  const flow = useReactFlow();
+  const node = nodes.find((n) => n.id === selected);
+  const data = node?.data;
+  const InputPanel = data?.kind === "api" ? ApiPanel : ConnectorPanel;
+  const file = files[selected];
+  const [search, setSearch] = useState("");
+  const parents = edges
+    .filter((e) => e.target === selected)
+    .map((e) => nodes.find((n) => n.id === e.source))
+    .filter(Boolean);
+
+  const board = React.useRef(null);
+  const undo = React.useRef([]),
+    redo = React.useRef([]);
+  const clipboard = React.useRef(null),
+    reconnecting = React.useRef(null);
+  const typing = React.useRef(null);
+  const [menu, setMenu] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const picked = nodes.filter((n) => n.selected);
+  const active = picked[0];
+  const lines = edges.filter((e) => e.selected);
+  function dismiss() {
+    setNotice("");
+    setSuggest(null);
+    setMenu(false);
+    setRenaming(false);
+    select(null);
+    board.current?.focus({ preventScroll: true });
+  }
+  function change(values, layout = false, field = null) {
+    if (busy) return;
+    if (!layout) {
+      const now = Date.now();
+      if (
+        !field ||
+        typing.current?.field !== field ||
+        (field !== "drag" && now - typing.current.time > 650)
+      ) {
+        undo.current.push(graph);
+        if (undo.current.length > 80) undo.current.shift();
+      }
+      typing.current = { field, time: now };
+      redo.current = [];
+    }
+    commit(values, layout);
+  }
+  function travel(from, to) {
+    if (busy || !from.current.length) return;
+    to.current.push(graph);
+    typing.current = null;
+    dismiss();
+    const state = from.current.pop();
+    commit({
+      ...state,
+      nodes: state.nodes.map((n) => ({ ...n, dragging: false })),
+    });
+  }
+  function pick(all = false, id = null) {
+    change(
+      {
+        nodes: nodes.map((n) => ({ ...n, selected: all || n.id === id })),
+        edges: edges.map((e) => ({ ...e, selected: false })),
+      },
+      true,
     );
   }
-
-  // ── Pipeline editor ────────────────────────────────────────────────────────
-
-  return (
-    <div className="bg-white border border-slate-100 rounded-2xl overflow-hidden shadow-sm">
-      {/* Editor toolbar */}
-      <div className="flex items-center gap-3 px-5 py-3 border-b border-slate-100 bg-slate-50 flex-wrap">
-        <button
-          onClick={() => { setActivePipeline(null); setSelectedNodeId(null); setRunResult(null); }}
-          className="text-slate-400 hover:text-slate-700 transition-colors"
-        >
-          <ArrowRight className="w-4 h-4 rotate-180" />
-        </button>
-        <input
-          value={activePipeline.name}
-          onChange={e => updateActivePipeline({ name: e.target.value })}
-          className="text-sm font-bold text-slate-800 bg-transparent border-none outline-none min-w-[150px]"
-        />
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <span>{totalNodes} node{totalNodes !== 1 ? "s" : ""}</span>
-          {invalidCount > 0
-            ? <span className="flex items-center gap-1 text-amber-600 font-semibold"><AlertTriangle className="w-3.5 h-3.5" />{invalidCount} unconfigured</span>
-            : totalNodes > 0
-              ? <span className="flex items-center gap-1 text-emerald-600 font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />All valid</span>
-              : null
-          }
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => { setShowPalette(true); setSelectedNodeId(null); }}
-            className="rounded-lg h-8 text-xs"
-          >
-            <Plus className="w-3.5 h-3.5 mr-1" /> Add Node
-          </Button>
-          <Button
-            size="sm"
-            onClick={runPipeline}
-            disabled={running}
-            className={`rounded-lg h-8 text-xs ${isReady ? "bg-emerald-600 hover:bg-emerald-700" : "bg-slate-400 hover:bg-slate-500"}`}
-          >
-            {running
-              ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> Validating…</>
-              : <><Play className="w-3.5 h-3.5 mr-1" /> Build & Validate</>
+  function erase(disconnect = false) {
+    const ids = new Set(picked.map((n) => n.id));
+    if (!ids.size && !lines.length) return;
+    dismiss();
+    change({
+      nodes: disconnect ? nodes : nodes.filter((n) => !ids.has(n.id)),
+      edges: edges.filter(
+        (e) => !e.selected && !ids.has(e.source) && !ids.has(e.target),
+      ),
+    });
+  }
+  function insertTransform(kind, edge = lines[0], existing) {
+    setHover(null);
+    if (!edge || !types[kind]) return;
+    if (nodes.find((n) => n.id === edge.target)?.data.kind === "raw") {
+      setNotice("Raw snapshots must connect directly to the extract step.");
+      return;
+    }
+    if (stage(kind) !== "transform" || draftKinds.includes(kind)) {
+      setNotice("Drop a transformation on a connection.");
+      return;
+    }
+    dismiss();
+    const from = nodes.find((n) => n.id === edge.source).position;
+    const to = nodes.find((n) => n.id === edge.target).position;
+    const horizontal = to.x - from.x >= 215;
+    const gap = horizontal ? Math.max(0, 536 - (to.x - from.x)) : 0;
+    const next = step(kind, {
+      x: horizontal ? from.x + 268 : (from.x + to.x) / 2,
+      y: (from.y + to.y) / 2,
+    });
+    if (existing) {
+      next.id = existing.id;
+      next.data = existing.data;
+    }
+    const shifted = nodes
+      .filter((n) => n.id !== existing?.id)
+      .map((n) =>
+        gap && n.position.x >= to.x
+          ? { ...n, position: { ...n.position, x: n.position.x + gap } }
+          : n,
+      );
+    while (
+      shifted.some(
+        (n) =>
+          Math.abs(n.position.x - next.position.x) < 220 &&
+          Math.abs(n.position.y - next.position.y) < 110,
+      )
+    )
+      next.position.y += 125;
+    const placed = shifted.map((n) => ({ ...n, selected: false }));
+    placed.splice(existing ? nodes.indexOf(existing) : nodes.length, 0, {
+      ...existing,
+      ...next,
+      dragging: false,
+      selected: true,
+    });
+    change({
+      nodes: placed,
+      edges: edges.flatMap((e) =>
+        e.id !== edge.id
+          ? [e]
+          : [
+              { id: crypto.randomUUID(), source: e.source, target: next.id },
+              { ...e, source: next.id, selected: false },
+            ],
+      ),
+    });
+    select(next.id);
+    fit();
+  }
+  function capture() {
+    if (!picked.length) return null;
+    const ids = new Set(picked.map((n) => n.id));
+    return {
+      nodes: picked,
+      edges: edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+    };
+  }
+  function paste(group) {
+    if (!group || busy) return;
+    const ids = new Map(group.nodes.map((n) => [n.id, crypto.randomUUID()]));
+    let dy = 120;
+    while (
+      group.nodes.some((n) =>
+        nodes.some(
+          (m) =>
+            Math.abs(m.position.x - n.position.x) < 215 &&
+            Math.abs(m.position.y - n.position.y - dy) < 100,
+        ),
+      )
+    )
+      dy += 120;
+    const copies = group.nodes.map((n) => ({
+      ...n,
+      id: ids.get(n.id),
+      selected: true,
+      position: { ...n.position, y: n.position.y + dy },
+      data: structuredClone(n.data),
+    }));
+    const links = group.edges.map((e) => ({
+      ...e,
+      id: crypto.randomUUID(),
+      source: ids.get(e.source),
+      target: ids.get(e.target),
+      selected: false,
+    }));
+    onCloneInputs(ids);
+    dismiss();
+    change({
+      nodes: [...nodes.map((n) => ({ ...n, selected: false })), ...copies],
+      edges: [...edges.map((e) => ({ ...e, selected: false })), ...links],
+    });
+    fit();
+  }
+  function keys(e) {
+    if (
+      busy ||
+      e.target.closest(
+        "input,textarea,select,[contenteditable],aside,dialog",
+      ) ||
+      e.altKey
+    )
+      return;
+    const mod = e.ctrlKey || e.metaKey;
+    const actions = mod
+      ? {
+          z: () => (e.shiftKey ? travel(redo, undo) : travel(undo, redo)),
+          y: () => travel(redo, undo),
+          a: () => {
+            dismiss();
+            pick(true);
+          },
+          d: () => paste(capture()),
+          c: () => {
+            if (active) clipboard.current = capture();
+          },
+          v: () => paste(clipboard.current),
+        }
+      : {
+          delete: () => erase(),
+          backspace: () => erase(),
+          escape: () => {
+            dismiss();
+            pick();
+          },
+          f2: () => {
+            if (picked.length === 1) {
+              setMenu(false);
+              setRenaming(true);
             }
-          </Button>
-        </div>
-      </div>
+          },
+        };
+    const key = e.key.toLowerCase();
+    if (Object.hasOwn(actions, key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      actions[key]();
+    }
+  }
+  const patch = (values) =>
+    change(
+      {
+        nodes: nodes.map((n) =>
+          n === node ? { ...n, data: { ...data, ...values } } : n,
+        ),
+      },
+      false,
+      selected + ":" + Object.keys(values).join(","),
+    );
+  const fit = () =>
+    setTimeout(
+      () => flow.fitView({ padding: 0.18, maxZoom: 1, duration: 230 }),
+      80,
+    );
+  function add(kind, point, upstream) {
+    if (busy || !Object.hasOwn(types, kind)) return;
+    const group = stage(kind);
 
-      {/* Canvas */}
-      <div className="p-5">
-        {/* Flow canvas */}
-        <div className="overflow-x-auto pb-4">
-          {totalNodes === 0 ? (
-            <div className="flex flex-col items-center justify-center py-14 border-2 border-dashed border-slate-200 rounded-2xl">
-              <Layers className="w-10 h-10 text-slate-300 mb-3" />
-              <p className="text-sm font-semibold text-slate-500">Empty pipeline</p>
-              <p className="text-xs text-slate-400 mt-1 mb-4">Add a source node to get started.</p>
-              <Button variant="outline" onClick={() => setShowPalette(true)} className="rounded-xl">
-                <Plus className="w-4 h-4 mr-2" /> Add First Node
-              </Button>
+    const last = nodes.find(
+      (n) =>
+        stage(n.data.kind) !== "destination" &&
+        !edges.some((e) => e.source === n.id),
+    );
+    const end = nodes.find((n) => stage(n.data.kind) === "destination");
+    const prior = end && edges.find((e) => e.target === end.id);
+    const before = last || nodes.find((n) => n.id === prior?.source);
+    if (
+      !point &&
+      !upstream &&
+      prior &&
+      !last &&
+      group === "transform" &&
+      end.data.kind === "raw"
+    ) {
+      setNotice("Raw snapshots must connect directly to the extract step.");
+      return;
+    }
+    const next = step(
+      kind,
+      point || {
+        x: group === "source" ? 60 : before ? before.position.x + 268 : 60,
+        y: before?.position.y ?? 170,
+      },
+    );
+    let nextNodes = [...nodes, next],
+      links = edges;
+    const connect = (a, b) => {
+      const link = { id: crypto.randomUUID(), source: a.id, target: b.id };
+      if (canLink({ nodes: nextNodes, edges: links }, link))
+        links = [...links, link];
+    };
+    if (upstream) {
+      next.position = point || {
+        x: upstream.position.x + 268,
+        y: upstream.position.y,
+      };
+      connect(upstream, next);
+      while (
+        nodes.some(
+          (n) =>
+            Math.abs(n.position.x - next.position.x) < 215 &&
+            Math.abs(n.position.y - next.position.y) < 115,
+        )
+      )
+        next.position.y += 144;
+    } else if (!point) {
+      if (group === "source") {
+        const head = nodes.find(
+          (n) =>
+            stage(n.data.kind) !== "source" &&
+            !edges.some((e) => e.target === n.id),
+        );
+        if (head) {
+          next.position = { x: head.position.x - 268, y: head.position.y };
+          connect(next, head);
+        }
+      } else {
+        if (prior && group === "transform" && !last)
+          links = links.filter((e) => e !== prior);
+        if (before) connect(before, next);
+        if (multiInput.includes(kind)) {
+          const extra = nodes.find(
+            (n) =>
+              n !== before &&
+              stage(n.data.kind) !== "destination" &&
+              !edges.some((e) => e.source === n.id),
+          );
+          if (extra) {
+            connect(extra, next);
+            next.position.x = Math.max(next.position.x, extra.position.x + 268);
+          }
+        }
+        if (end && group === "transform" && (!prior || !last)) {
+          nextNodes = nextNodes.map((n) =>
+            n === end
+              ? {
+                  ...n,
+                  position: { x: next.position.x + 268, y: next.position.y },
+                }
+              : n,
+          );
+          connect(next, end);
+        }
+      }
+      while (
+        nextNodes.some(
+          (n) =>
+            n !== next &&
+            Math.abs(n.position.x - next.position.x) < 215 &&
+            Math.abs(n.position.y - next.position.y) < 115,
+        )
+      )
+        next.position.y += 144;
+    }
+    dismiss();
+    change({
+      nodes: nextNodes.map((n) => ({ ...n, selected: n.id === next.id })),
+      edges: links.map((e) => ({ ...e, selected: false })),
+    });
+    select(next.id);
+    fit();
+  }
+  const input = (key, label) => (
+    <label>
+      {label}
+      <input
+        value={data[key] || ""}
+        onChange={(e) => patch({ [key]: e.target.value })}
+      />
+    </label>
+  );
+  const options = Object.entries(sources).map(([key, label]) => (
+    <option key={key} value={key}>
+      {label}
+    </option>
+  ));
+  return (
+    <div className="flow-editor" onKeyDownCapture={keys}>
+      <div className="flow-bar">
+        <Workflow size={18} />
+        <strong>Pipeline Builder</strong>
+        <input
+          disabled={busy}
+          aria-label="Pipeline name"
+          value={graph.name}
+          onChange={(e) => change({ name: e.target.value }, false, "name")}
+        />
+        <button
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+          disabled={busy || !undo.current.length}
+          onClick={() => travel(undo, redo)}
+        >
+          <Undo2 size={16} />
+        </button>
+        <button
+          title="Redo (Ctrl+Y)"
+          aria-label="Redo"
+          disabled={busy || !redo.current.length}
+          onClick={() => travel(redo, undo)}
+        >
+          <Redo2 size={16} />
+        </button>
+        <button disabled={busy} onClick={save}>
+          <Save size={15} />
+          Save version
+        </button>
+        <button className="flow-run" disabled={busy} onClick={run}>
+          <Play size={14} />
+          {busy ? "Working…" : "Run preview"}
+        </button>
+      </div>
+      <div className="flow-body">
+        <aside className="flow-library">
+          <h3>Steps</h3>
+          <input
+            className="flow-search"
+            placeholder="Find a step"
+            aria-label="Find a step"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <p>Drag steps onto the canvas or a line</p>
+          {Object.entries(groups).map(([group, label]) => (
+            <div key={group}>
+              <small>{label}</small>
+              {Object.entries(types)
+                .filter(
+                  ([k, [label]]) =>
+                    k !== "pythonInput" &&
+                    stage(k) === group &&
+                    (label + " " + (hints[k] || ""))
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
+                )
+                .map(([kind, [name]]) => (
+                  <button
+                    key={kind}
+                    data-source={hints[kind] ? kind : undefined}
+                    aria-label={name}
+                    draggable={!busy}
+                    disabled={busy}
+                    onDragStart={(e) =>
+                      e.dataTransfer.setData("application/etl-step", kind)
+                    }
+                    onClick={() => add(kind)}
+                  >
+                    <SymbolIcon kind={kind} />
+                    <span className="step-title" data-hint={hints[kind]}>
+                      {name}
+                    </span>
+                    {draftKinds.includes(kind) && <sup>Draft</sup>}
+                    <Plus size={13} />
+                  </button>
+                ))}
             </div>
-          ) : (
-            <div className="flex items-start gap-0 min-w-max py-6 px-4">
-              {(activePipeline.nodes || []).map((node, index) => (
-                <NodeCard
-                  key={node.id}
-                  node={node}
-                  index={index}
-                  isSelected={selectedNodeId === node.id}
-                  isFirst={index === 0}
-                  isLast={index === (activePipeline.nodes?.length || 0) - 1}
-                  onSelect={setSelectedNodeId}
-                  onDelete={deleteNode}
-                />
-              ))}
-              {/* Add node button at end */}
-              <div className="flex items-center">
-                <div className="flex items-center shrink-0 w-8">
-                  <div className="flex-1 h-0.5 bg-slate-300" />
-                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 -ml-1" />
-                </div>
-                <button
-                  onClick={() => setShowPalette(true)}
-                  className="w-12 h-12 rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50 flex items-center justify-center transition-all"
+          ))}
+        </aside>
+        <div
+          className="flow-board"
+          ref={board}
+          tabIndex={-1}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setHover(edgeUnderPointer(e, board.current));
+          }}
+          onDragLeave={(e) => {
+            if (!board.current.contains(e.relatedTarget)) setHover(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setHover(null);
+            const hit = edges.find(
+              (edge) => edge.id === edgeUnderPointer(e, board.current),
+            );
+            if (hit)
+              return insertTransform(
+                e.dataTransfer.getData("application/etl-step"),
+                hit,
+              );
+            add(
+              e.dataTransfer.getData("application/etl-step"),
+              flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
+            );
+          }}
+        >
+          <ReactFlow
+            nodes={nodes.map((n) => ({
+              ...n,
+              data: {
+                ...n.data,
+                runState: execution[n.id]?.status,
+                connectedInput: edges.some((e) => e.target === n.id),
+                linkIssue: linkStart
+                  ? linkError(
+                      {
+                        nodes,
+                        edges: edges.filter(
+                          (e) => e.id !== reconnecting.current,
+                        ),
+                      },
+                      { source: linkStart, target: n.id },
+                    )
+                  : undefined,
+              },
+            }))}
+            edges={displayEdges(graph, execution, hover)}
+            connectionRadius={26}
+            connectionLineStyle={{ stroke: "#1671cd", strokeWidth: 2.5 }}
+            onConnectStart={(_, start) => {
+              setNotice("");
+              setSuggest(null);
+              if (start.handleType === "source") setLinkStart(start.nodeId);
+            }}
+            onConnectEnd={(event, state) => {
+              setLinkStart(null);
+              if (state.isValid || reconnecting.current || !state.fromNode)
+                return;
+              const p = event.changedTouches?.[0] || event;
+              const el = document.elementFromPoint(p.clientX, p.clientY);
+              const target =
+                state.toNode?.id ||
+                el?.closest(".react-flow__node")?.getAttribute("data-id");
+              const source = state.fromNode.id;
+              if (target) {
+                const link =
+                  state.fromHandle.type === "source"
+                    ? { source, target }
+                    : { source: target, target: source };
+                setNotice(
+                  linkError(graph, link) || "Drop on the connection circle.",
+                );
+                return;
+              }
+              if (
+                state.fromHandle.type === "source" &&
+                el?.closest(".react-flow__pane") &&
+                board.current.contains(el)
+              ) {
+                const point = flow.screenToFlowPosition({
+                  x: p.clientX,
+                  y: p.clientY,
+                });
+                setSuggest({ source, point: { x: point.x, y: point.y - 40 } });
+              }
+            }}
+            nodeTypes={nodeTypes}
+            defaultEdgeOptions={defaults}
+            fitView
+            fitViewOptions={{ maxZoom: 1, padding: 0.17 }}
+            minZoom={0.15}
+            maxZoom={2}
+
+            onNodesChange={(changes) => {
+              const move = changes.some(
+                (c) => c.type === "position" && c.dragging !== false,
+              );
+              change(
+                { nodes: applyNodeChanges(changes, nodes) },
+                !move,
+                move ? "drag" : null,
+              );
+            }}
+            onNodeDrag={(event, n) => {
+              if (
+                stage(n.data.kind) === "transform" &&
+                !edges.some((e) => e.source === n.id || e.target === n.id)
+              )
+                setHover(edgeUnderPointer(event, board.current));
+            }}
+            onNodeDragStop={(event, n, group) => {
+              typing.current = null;
+              setHover(null);
+              const edge = edges.find(
+                (e) => e.id === edgeUnderPointer(event, board.current),
+              );
+              if (
+                edge &&
+                group.length === 1 &&
+                stage(n.data.kind) === "transform" &&
+                !edges.some((e) => e.source === n.id || e.target === n.id)
+              )
+                insertTransform(
+                  n.data.kind,
+                  edge,
+                  nodes.find((item) => item.id === n.id),
+                );
+            }}
+            onEdgesChange={(changes) =>
+              change({ edges: applyEdgeChanges(changes, edges) }, true)
+            }
+            onConnect={(link) => {
+              if (canLink(graph, link))
+                change({
+                  edges: [...edges, { ...link, id: crypto.randomUUID() }],
+                });
+            }}
+            onReconnectStart={(_, edge) => {
+              reconnecting.current = edge.id;
+            }}
+            onReconnectEnd={(_, edge, side, state) => {
+              if (!state.isValid && state.toNode) {
+                const link =
+                  state.fromHandle.type === "source"
+                    ? { source: state.fromNode.id, target: state.toNode.id }
+                    : { source: state.toNode.id, target: state.fromNode.id };
+                setNotice(
+                  linkError(
+                    { nodes, edges: edges.filter((e) => e.id !== edge.id) },
+                    link,
+                  ),
+                );
+              }
+              reconnecting.current = null;
+            }}
+            onReconnect={(edge, link) => {
+              if (
+                canLink(
+                  { nodes, edges: edges.filter((e) => e.id !== edge.id) },
+                  link,
+                )
+              )
+                change({
+                  edges: edges.map((e) =>
+                    e.id === edge.id ? { ...e, ...link } : e,
+                  ),
+                });
+            }}
+            edgesReconnectable={!busy}
+            isValidConnection={(link) =>
+              canLink(
+                {
+                  nodes,
+                  edges: edges.filter((e) => e.id !== reconnecting.current),
+                },
+                link,
+              )
+            }
+            nodesDraggable={!busy}
+            nodesConnectable={!busy}
+            onNodeClick={() => dismiss()}
+            onNodeDoubleClick={(_, n) => select(n.id)}
+            onNodeContextMenu={(event, n) => {
+              event.preventDefault();
+              dismiss();
+              if (!n.selected) pick(false, n.id);
+              setMenu(true);
+            }}
+            onPaneClick={dismiss}
+            onEdgeClick={dismiss}
+
+            multiSelectionKeyCode={["Control", "Meta", "Shift"]}
+            deleteKeyCode={null}
+          >
+            {active && !busy && (
+              <NodeToolbar
+                nodeId={picked.map((n) => n.id)}
+                isVisible
+                offset={10}
+              >
+                <div
+                  className="step-tools nodrag nopan"
+                  onDoubleClick={(e) => e.stopPropagation()}
                 >
-                  <Plus className="w-5 h-5 text-slate-400 hover:text-indigo-600" />
+                  {renaming ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const alias = new FormData(e.currentTarget)
+                          .get("alias")
+                          .trim();
+                        change({
+                          nodes: nodes.map((n) =>
+                            n === active
+                              ? { ...n, data: { ...n.data, alias } }
+                              : n,
+                          ),
+                        });
+                        dismiss();
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        aria-label="Step name"
+                        name="alias"
+                        maxLength={60}
+                        defaultValue={
+                          active.data.alias ||
+                          active.data.providerName ||
+                          types[active.data.kind][0]
+                        }
+                        onFocus={(e) => e.target.select()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") dismiss();
+                        }}
+                      />
+                      <button>Apply</button>
+                    </form>
+                  ) : (
+                    <>
+                      {picked.length === 1 ? (
+                        <>
+                          <button
+                            title="Edit step"
+                            onClick={() => {
+                              setMenu(false);
+                              select(active.id);
+                            }}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            title="Preview step"
+                            disabled={draftKinds.includes(active.data.kind)}
+                            onClick={() => previewStep(active.id)}
+                          >
+                            <Play size={15} />
+                          </button>
+                        </>
+                      ) : (
+                        <b>{picked.length} steps</b>
+                      )}
+                      <button
+                        title="Duplicate selection"
+                        onClick={() => paste(capture())}
+                      >
+                        <CopyPlus size={15} />
+                      </button>
+                      <button
+                        title="More actions"
+                        onClick={() => setMenu(!menu)}
+                      >
+                        <MoreHorizontal size={16} />
+                      </button>
+                      <button
+                        title="Delete selection"
+                        className="step-danger"
+                        onClick={() => erase()}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                      {menu && (
+                        <section>
+                          {picked.length === 1 && (
+                            <button onClick={() => setRenaming(true)}>
+                              <TextCursorInput size={14} />
+                              Rename
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              clipboard.current = capture();
+                              dismiss();
+                            }}
+                          >
+                            <Copy size={14} />
+                            Copy
+                          </button>
+                          <button
+                            disabled={!clipboard.current}
+                            onClick={() => paste(clipboard.current)}
+                          >
+                            <ClipboardPaste size={14} />
+                            Paste
+                          </button>
+                          <button onClick={() => erase(true)}>
+                            <Unlink size={14} />
+                            Disconnect
+                          </button>
+                        </section>
+                      )}
+                    </>
+                  )}
+                </div>
+              </NodeToolbar>
+            )}
+            {(notice || suggest) && (
+              <div className="line-tools nodrag nopan" role="status">
+                {notice || (
+                  <select
+                    aria-label="Connect a step"
+                    value=""
+                    onChange={(e) =>
+                      add(
+                        e.target.value,
+                        suggest.point,
+                        nodes.find((n) => n.id === suggest.source),
+                      )
+                    }
+                  >
+                    <option value="" disabled>
+                      Connect a step…
+                    </option>
+                    {Object.entries(types)
+                      .filter(
+                        ([kind]) =>
+                          kind !== "pythonInput" &&
+                          !draftKinds.includes(kind) &&
+                          canLink(
+                            {
+                              nodes: [
+                                ...nodes,
+                                { id: "new-step", data: { kind } },
+                              ],
+                              edges,
+                            },
+                            { source: suggest.source, target: "new-step" },
+                          ),
+                      )
+                      .map(([kind, [name]]) => (
+                        <option key={kind} value={kind}>
+                          {name}
+                        </option>
+                      ))}
+                  </select>
+                )}
+                <button aria-label="Dismiss" onClick={dismiss}>
+                  <X size={15} />
                 </button>
               </div>
+            )}
+            {!suggest && !notice && !active && lines.length > 0 && !busy && (
+              <div className="line-tools nodrag nopan">
+                {lines.length === 1 &&
+                  nodes.find((n) => n.id === lines[0].target)?.data.kind !==
+                    "raw" && (
+                    <select
+                      value=""
+                      aria-label="Insert transform"
+                      onChange={(e) => insertTransform(e.target.value)}
+                    >
+                      <option disabled value="">
+                        Insert transform...
+                      </option>
+                      {Object.keys(types)
+                        .filter(
+                          (k) =>
+                            k !== "pythonInput" &&
+                            stage(k) === "transform" &&
+                            !draftKinds.includes(k),
+                        )
+                        .map((k) => (
+                          <option key={k} value={k}>
+                            {types[k][0]}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                <button className="step-unlink" onClick={() => erase()}>
+                  <Unlink size={14} />
+                  Remove connection
+                </button>
+              </div>
+            )}
+            <Background gap={20} size={1.4} color="#bacbd5" />
+            <Controls showInteractive={false} />
+          </ReactFlow>
+          {!nodes.length && (
+            <div className="flow-empty">
+              <Workflow size={36} />
+              <h2>Build a data pipeline</h2>
+              <p>
+                Drag a source here, then connect steps using the dots on their
+                sides.
+              </p>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  change(
+                    pipeline(graph.name, [
+                      ["connector"],
+                      ["Python"],
+                      ["warehouse"],
+                    ]),
+                  );
+                  fit();
+                }}
+              >
+                Start with Connector → Python → Warehouse
+              </button>
+            </div>
+          )}
+          {nodes.length > 0 && (
+            <div className="flow-hint">
+              Drag right circle to left circle &middot; Drop on a line to insert
             </div>
           )}
         </div>
-
-        {/* Node palette */}
-        {showPalette && (
-          <div className="mt-4">
-            <AddNodePalette onAdd={addNode} onClose={() => setShowPalette(false)} />
-          </div>
-        )}
-
-        {/* Config panel for selected node */}
-        {selectedNode && !showPalette && (
-          <div className="mt-4">
-            <NodeConfigPanel
-              node={selectedNode}
-              onChange={updateNode}
-              onClose={() => setSelectedNodeId(null)}
-              companyId={cid}
-            />
-          </div>
-        )}
-
-        {/* Build result */}
-        {runResult && (
-          <div className={`mt-4 rounded-xl border p-4 flex items-start gap-3 ${
-            runResult.status === "success"
-              ? "bg-emerald-50 border-emerald-200"
-              : "bg-rose-50 border-rose-200"
-          }`}>
-            {runResult.status === "success"
-              ? <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-              : <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+        {["api", "connector", "database"].includes(data?.kind) && (
+          <InputPanel
+            key={selected}
+            company={company}
+            data={data}
+            busy={busy}
+            sources={sources}
+            patch={patch}
+            upstream={inputFor(selected)}
+            chain={() => add("api", null, node)}
+            onApiPreview={(values, result, rows) =>
+              onApiPreview(selected, values, result, rows)
             }
-            <div>
-              <p className={`text-sm font-semibold ${runResult.status === "success" ? "text-emerald-800" : "text-rose-800"}`}>
-                {runResult.status === "success" ? "Pipeline ready" : "Validation failed"}
-              </p>
-              <p className={`text-xs mt-0.5 ${runResult.status === "success" ? "text-emerald-700" : "text-rose-700"}`}>
-                {runResult.message}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Pipeline description */}
-        <div className="mt-4 pt-4 border-t border-slate-100">
-          <label className="text-xs font-semibold text-slate-500 block mb-1">Pipeline description (optional)</label>
-          <input
-            value={activePipeline.description || ""}
-            onChange={e => updateActivePipeline({ description: e.target.value })}
-            placeholder="Describe what this pipeline does…"
-            className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
+            attach={(rows, name, binding) => {
+              onConnector(selected, rows, name);
+              patch(binding);
+            }}
+            preview={() => previewStep(selected)}
+            refit={fit}
+            close={() => {
+              select(null);
+              fit();
+            }}
+            remove={() => {
+              change({
+                nodes: nodes.filter((n) => n !== node),
+                edges: edges.filter(
+                  (e) => e.source !== selected && e.target !== selected,
+                ),
+              });
+              select(null);
+              fit();
+            }}
           />
-        </div>
-
-        {/* Version info */}
-        <div className="mt-3 flex items-center gap-4 text-[10px] text-slate-400">
-          <span>v{activePipeline.version}</span>
-          <span>Updated {new Date(activePipeline.updatedAt).toLocaleString()}</span>
-          <button
-            onClick={() => updateActivePipeline({ version: (activePipeline.version || 1) + 1 })}
-            className="flex items-center gap-1 hover:text-slate-600 transition-colors"
+        )}
+        {data && !["api", "connector", "database"].includes(data.kind) && (
+          <aside
+            key={selected}
+            className="flow-settings"
+            data-extract={hints[data.kind] ? "yes" : undefined}
           >
-            <RefreshCw className="w-3 h-3" /> Bump version
-          </button>
-        </div>
+            <div>
+              <SymbolIcon kind={data.kind} />
+              <h3>
+                {types[data.kind][0]}
+                {hints[data.kind] && <small>{hints[data.kind]}</small>}
+              </h3>
+              <button
+                aria-label="Close settings"
+                onClick={() => {
+                  select(null);
+
+                  fit();
+                }}
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <fieldset disabled={busy}>
+              {draftKinds.includes(data.kind) ? (
+                <p role="status">
+                  Design only. This step can be saved but cannot run yet.
+                </p>
+              ) : (
+                <button
+                  className="flow-run source-preview"
+                  disabled={
+                    hints[data.kind] &&
+                    (data.source === "file" ? !file : !data.source)
+                  }
+                  onClick={() => previewStep(selected)}
+                >
+                  Preview this step
+                </button>
+              )}
+              {multiInput.includes(data.kind) && (
+                <>
+                  <p>
+                    {data.kind === "join"
+                      ? "Connect left and right inputs."
+                      : data.kind === "union"
+                        ? "Connect at least two inputs to stack rows."
+                        : "Drag an output to the left circle. Inputs are named in connection order."}
+                  </p>
+                  {parents.map((n, i) => (
+                    <p key={n.id}>
+                      {data.kind === "join"
+                        ? i
+                          ? "Right"
+                          : "Left"
+                        : inputName(i)}{" "}
+                      -{" "}
+                      {n.data.alias ||
+                        n.data.caption ||
+                        n.data.source ||
+                        n.data.kind}
+                      {parents.length > 2 && i > 0 && (
+                        <button
+                          aria-label={"Move " + inputName(i) + " up"}
+                          onClick={() => {
+                            const order = edges.filter(
+                              (e) => e.target === selected,
+                            );
+                            [order[i - 1], order[i]] = [order[i], order[i - 1]];
+                            change({
+                              edges: [
+                                ...edges.filter((e) => e.target !== selected),
+                                ...order,
+                              ],
+                            });
+                          }}
+                        >
+                          Move up
+                        </button>
+                      )}
+                    </p>
+                  ))}
+                  {parents.length === 2 && (
+                    <button
+                      onClick={() =>
+                        change({
+                          edges: [
+                            ...edges.filter((e) => e.target !== selected),
+                            ...edges
+                              .filter((e) => e.target === selected)
+                              .reverse(),
+                          ],
+                        })
+                      }
+                    >
+                      Swap inputs
+                    </button>
+                  )}
+                </>
+              )}
+              {data.kind === "validate" &&
+                input("fields", "Required columns (comma separated)")}
+              {data.kind === "table" && data.legacyTable && (
+                <p>
+                  Original table: {data.legacyTable}. Confirm the mapped source
+                  before running.
+                </p>
+              )}
+              {(data.kind === "table"
+                ? NODE_TYPES.source.configFields.slice(1)
+                : data.kind === "connector"
+                  ? []
+                  : NODE_TYPES[data.kind]?.configFields || []
+              )
+                .filter(
+                  (field) => field.key !== "right_table" || parents.length < 2,
+                )
+                .map((field) => {
+                  const props = {
+                    value: data[field.key] ?? "",
+                    onChange: (e) => patch({ [field.key]: e.target.value }),
+                    placeholder: field.placeholder,
+                  };
+                  return (
+                    <label key={field.key}>
+                      {field.label}
+                      {field.type === "select" ? (
+                        <select {...props}>
+                          <option value="">Choose</option>
+                          {field.options.map((option) => (
+                            <option key={option}>{option}</option>
+                          ))}
+                        </select>
+                      ) : field.type === "textarea" ? (
+                        <textarea {...props} />
+                      ) : (
+                        <input type={field.type} {...props} />
+                      )}
+                    </label>
+                  );
+                })}
+              {["table", "snapshot", "warehouseInput"].includes(data.kind) && (
+                <SourcePicker {...{ data, sources, datasets, patch }} />
+              )}
+              {data.kind === "web" && (
+                <WebInput
+                  key={selected}
+                  file={file}
+                  attach={(f) => {
+                    onFile(f, selected);
+                    patch({ sheet: "", caption: f.name });
+                  }}
+                />
+              )}
+              {["file", "web"].includes(data.kind) && (
+                <FileFields
+                  {...{ data, file, patch }}
+                  attach={(f) => {
+                    onFile(f, selected);
+                    patch({ sheet: "", caption: f?.name || "" });
+                  }}
+                />
+              )}
+              {data.kind === "Visual" && (
+                <>
+                  {input("field", "Filter column")}
+                  {input("contains", "Contains")}
+                  {input("unique", "Keep first by column")}
+                </>
+              )}
+              {["Python", "SQL", "pythonInput"].includes(data.kind) && (
+                <>
+                  <label>
+                    {isPython(data.kind) && !parents.length
+                      ? "Optional source table"
+                      : "Additional table"}
+                    <select
+                      value={data.join}
+                      onChange={(e) => patch({ join: e.target.value })}
+                    >
+                      <option value="">None</option>
+                      {options}
+                    </select>
+                  </label>
+                  {data.kind !== "SQL" && (
+                    <label>
+                      Link Query Builder notebook
+                      <select
+                        value={data.notebookId || ""}
+                        onChange={(e) => {
+                          const n = notebooks.find(
+                            (n) => String(n.id) === e.target.value,
+                          );
+                          patch({
+                            notebookId: n?.id || "",
+                            caption: n?.name || "",
+                            script: n ? "" : step(data.kind, {}).data.script,
+                          });
+                        }}
+                      >
+                        <option value="">Choose a local notebook</option>
+                        {notebooks.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <p>
+                    {isPython(data.kind)
+                      ? parents.length
+                        ? 'Use df for the first input and get_table("second") or get_table("input_3") for others. Set output to a DataFrame.'
+                        : "Generate a pandas DataFrame in output, choose a table for df, or connect an input."
+                      : "Query source, second, input_3 and subsequent tables with SQLite."}{" "}
+                    {data.join &&
+                      "Additional table: " +
+                        (data.join === "persons" ? "people" : data.join)}
+                  </p>
+                  {isPython(data.kind) && !data.notebookId && (
+                    <label>
+                      Insert code at end
+                      <select
+                        value=""
+                        onChange={(e) =>
+                          patch({
+                            script:
+                              (parents.length
+                                ? connectedScript(data)
+                                : data.script) +
+                              "\n" +
+                              e.target.value,
+                          })
+                        }
+                      >
+                        <option disabled value="">
+                          Choose a pandas example
+                        </option>
+                        <option value="output = df.head(100).copy()">
+                          First 100 source rows
+                        </option>
+                        <option value="output = df.drop_duplicates()">
+                          Remove duplicates
+                        </option>
+                        <option value="output = pd.DataFrame(dict(column=df.columns, missing=df.isna().sum().values))">
+                          Count missing values
+                        </option>
+                      </select>
+                    </label>
+                  )}
+                  <textarea
+                    spellCheck={false}
+                    aria-label={data.kind + " script"}
+                    readOnly={!!data.notebookId}
+                    value={
+                      data.notebookId
+                        ? notebooks
+                            .find((n) => n.id === data.notebookId)
+                            ?.cells.filter((c) => c.type === "code")
+                            .map((c) => c.source)
+                            .join("\n\n") ||
+                          "Local notebook missing. Choose another."
+                        : parents.length
+                          ? connectedScript(data)
+                          : data.script
+                    }
+                    onChange={(e) => patch({ script: e.target.value })}
+                  />
+                  <p>
+                    Review code before running. Linked notebooks use the latest
+                    local version on this device. Inline scripts are saved with
+                    snapshots.
+                  </p>
+                </>
+              )}
+              {stage(data.kind) === "destination" && (
+                <p>
+                  {data.kind === "products"
+                    ? "Review changes to existing product descriptions by id before applying."
+                    : data.kind === "raw"
+                      ? "Connect directly to the source to preserve original rows."
+                      : "Approve the preview to create a new snapshot."}
+                </p>
+              )}
+              <button
+                className="flow-remove"
+                onClick={() => {
+                  change({
+                    nodes: nodes.filter((n) => n !== node),
+                    edges: edges.filter(
+                      (e) => e.source !== selected && e.target !== selected,
+                    ),
+                  });
+                  select(null);
+                  fit();
+                }}
+              >
+                <Trash2 size={14} /> Remove step
+              </button>
+            </fieldset>
+          </aside>
+        )}
       </div>
     </div>
   );

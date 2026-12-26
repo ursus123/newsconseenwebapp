@@ -2,7 +2,7 @@ import React, { useState, useCallback } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import SmartImportButton from "@/components/shared/SmartImportButton";
-import { RAILWAY_URL, RAILWAY_API_KEY, apiHeaders, formHeaders } from "@/config/api";
+import { RAILWAY_URL, RAILWAY_API_KEY, apiHeaders, authHeaders } from "@/config/api";
 import {
   Plug, CheckCircle2, AlertCircle, XCircle, Loader2,
   Database, Cloud, HardDrive, X, ChevronRight, ChevronDown,
@@ -16,6 +16,11 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 
 const API_HEADERS = apiHeaders();
+async function connectorFormHeaders(){
+  const headers=await authHeaders()
+  delete headers['Content-Type']
+  return headers
+}
 
 // ── Engine configs ──────────────────────────────────────────────────────────
 const DB_ENGINES = [
@@ -182,7 +187,7 @@ const CREDENTIAL_SCHEMA = {
 
 // ── ApiConnectModal ─────────────────────────────────────────────────────────
 // Used for all API/OAuth connectors (Stripe, ADP, QuickBooks, OpenMRS, etc.)
-function ApiConnectModal({ connector, companyId, enterprises = [], onClose }) {
+function ApiConnectModal({ connector, companyId, enterprises = [], onClose, onTransformSample }) {
   const { toast } = useToast();
   const schema = CREDENTIAL_SCHEMA[connector?.id] || [];
   const [step, setStep]       = useState("credentials"); // credentials | result
@@ -212,7 +217,7 @@ function ApiConnectModal({ connector, companyId, enterprises = [], onClose }) {
       }
       const res = await fetch(`${RAILWAY_URL}/connectors/run`, {
         method: "POST",
-        headers: formHeaders(),
+        headers: await connectorFormHeaders(),
         body: form,
       });
       const data = await res.json();
@@ -297,6 +302,7 @@ function ApiConnectModal({ connector, companyId, enterprises = [], onClose }) {
                   : result.status === "skipped" ? "Nothing to sync"
                   : "Sync complete"}
               </p>
+              {onTransformSample && result._dryRun && Object.entries(result.preview || {}).map(([name,rows])=>Array.isArray(rows)&&rows.length>0&&<Button type="button" key={name} onClick={()=>onTransformSample(rows,connector.name,connector.id,name)}>Transform {name} sample ({rows.length} rows)</Button>)}
               {result.reason && <p className="text-xs text-slate-600 mb-2">{result.reason}</p>}
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {result.extracted     != null && <div><span className="text-slate-500">Extracted:</span> <strong>{result.extracted}</strong></div>}
@@ -593,13 +599,14 @@ function ScheduleModal({ connector, companyId, enterprises = [], existingSchedul
 
 
 // ── DatabaseConnectModal ─────────────────────────────────────────────────────
-function DatabaseConnectModal({ connector, companyId, onClose }) {
+function DatabaseConnectModal({ connector, companyId, onClose, onTransformSample }) {
   const { toast } = useToast();
 
   const [step, setStep]               = useState("credentials"); // credentials | tables | preview | mapping | sync
-  const [engineType, setEngineType]   = useState("postgresql");
+  const initialEngine = ({mysql_db:"mysql",mssql_db:"mssql",sqlite_db:"sqlite"})[connector.id] || "postgresql"
+  const [engineType, setEngineType] = useState(initialEngine);
   const [host, setHost]               = useState("");
-  const [port, setPort]               = useState(5432);
+  const [port, setPort] = useState(DB_ENGINES.find(e=>e.id===initialEngine)?.port || "");
   const [database, setDatabase]       = useState("");
   const [username, setUsername]       = useState("");
   const [password, setPassword]       = useState("");
@@ -651,7 +658,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
     try {
       const res = await fetch(`${RAILWAY_URL}/connectors/db/test`, {
         method: "POST",
-        headers: API_HEADERS,
+        headers: await authHeaders(),
         body: JSON.stringify(buildCreds()),
       });
       const data = await res.json();
@@ -672,7 +679,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
     try {
       const res = await fetch(`${RAILWAY_URL}/connectors/db/tables`, {
         method: "POST",
-        headers: API_HEADERS,
+        headers: await authHeaders(),
         body: JSON.stringify(buildCreds()),
       });
       const data = await res.json();
@@ -695,7 +702,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
     try {
       const res = await fetch(`${RAILWAY_URL}/connectors/db/preview?limit=10`, {
         method: "POST",
-        headers: API_HEADERS,
+        headers: await authHeaders(),
         body: JSON.stringify(buildCreds({ table: useCustomQuery ? null : activeTable })),
       });
       const data = await res.json();
@@ -724,11 +731,12 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
         `${RAILWAY_URL}/connectors/db/run?company_id=${companyId}&dry_run=${dryRun}`,
         {
           method: "POST",
-          headers: API_HEADERS,
+          headers: await authHeaders(),
           body: JSON.stringify(buildCreds()),
         }
       );
       const data = await res.json();
+      if(!res.ok) throw new Error(data.detail || "Connection request failed");
       setSyncResult(data);
       setStep("sync");
       if (!dryRun && data.status !== "error") {
@@ -750,7 +758,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
     try {
       const res = await fetch(`${RAILWAY_URL}/connectors/db/schema`, {
         method: "POST",
-        headers: API_HEADERS,
+        headers: await authHeaders(),
         body: JSON.stringify(buildCreds()),
       });
       const data = await res.json();
@@ -777,7 +785,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
       try {
         const res = await fetch(
           `${RAILWAY_URL}/connectors/db/mirror?company_id=${companyId}&table=${encodeURIComponent(tableName)}`,
-          { method: "POST", headers: API_HEADERS, body: JSON.stringify(buildCreds()) }
+          { method: "POST", headers: await authHeaders(), body: JSON.stringify(buildCreds()) }
         );
         const data = await res.json();
         results.push({ table: tableName, ...data });
@@ -858,7 +866,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
                   Database Engine
                 </label>
                 <div className="grid grid-cols-3 gap-2">
-                  {DB_ENGINES.map((eng) => {
+                  {DB_ENGINES.filter(eng=>connector.id==="aws_rds"?eng.label.includes("RDS"):eng.id===initialEngine&&!eng.label.includes("RDS")).map((eng) => {
                     const Icon = eng.icon;
                     const selected = engineType === eng.id &&
                       (eng.label.includes("RDS") ? host.includes("rds.amazonaws") || host === "" : true);
@@ -1162,6 +1170,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
                 <span className="text-[10px] text-slate-400 font-mono">{preview.sql_used?.slice(0, 60)}…</span>
               </div>
 
+              {onTransformSample && preview.rows.length > 0 && <Button type="button" onClick={()=>onTransformSample(preview.rows, connector.name, connector.id, useCustomQuery ? "Custom query" : selectedTable)}>Transform sample ({preview.rows.length} rows)</Button>}
               {/* Preview table */}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full text-[11px]">
@@ -1388,7 +1397,7 @@ function DatabaseConnectModal({ connector, companyId, onClose }) {
 
 // ── FileConnectModal ─────────────────────────────────────────────────────────
 // Handles excel, csv, json_xml connectors via file upload
-function FileConnectModal({ connector, companyId, enterprises = [], onClose }) {
+function FileConnectModal({ connector, companyId, enterprises = [], onClose, onTransformSample }) {
   const { toast } = useToast();
   const [step, setStep]           = useState("upload"); // upload | preview | result
   const [file, setFile]           = useState(null);
@@ -1401,6 +1410,30 @@ function FileConnectModal({ connector, companyId, enterprises = [], onClose }) {
   const [enterpriseId, setEnterpriseId] = useState("");
 
   const isJson = connector?.id === "json_xml";
+  const [localError, setLocalError] = useState("");
+  async function useLocalSample() {
+    if (!file) return;
+    setAnalyzing(true);
+    setLocalError("");
+    try {
+      if (file.size > 4500000) throw Error("Choose a file smaller than 4.5 MB.");
+      let rows;
+      if (/\.json$/i.test(file.name)) {
+        rows = JSON.parse(await file.text());
+      } else {
+        const XLSX = await import("xlsx");
+        const workbook = XLSX.read(await file.arrayBuffer(), {sheetRows: 11, sheets: 0});
+        rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {defval: null});
+      }
+      if (!Array.isArray(rows) || !rows.length || rows.slice(0,10).some(row=>!row || Array.isArray(row) || typeof row!=="object"))
+        throw Error("Choose a table with headers or a JSON array of records.");
+      onTransformSample(rows.slice(0,10), connector.name, connector.id, file.name);
+    } catch (error) {
+      setLocalError(error.message);
+    } finally {
+      setAnalyzing(false);
+    }
+  }
   const accept = isJson
     ? ".json,.xml,application/json,text/xml,application/xml"
     : ".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv";
@@ -1415,7 +1448,7 @@ function FileConnectModal({ connector, companyId, enterprises = [], onClose }) {
       form.append("connector_id", connector.id);
       const res = await fetch(`${RAILWAY_URL}/connectors/suggest-columns`, {
         method: "POST",
-        headers: RAILWAY_API_KEY ? { "x-api-key": RAILWAY_API_KEY } : {},
+        headers: await connectorFormHeaders(),
         body: form,
       });
       if (!res.ok) {
@@ -1450,10 +1483,11 @@ function FileConnectModal({ connector, companyId, enterprises = [], onClose }) {
       }
       const res = await fetch(`${RAILWAY_URL}/connectors/run`, {
         method: "POST",
-        headers: formHeaders(),
+        headers: await connectorFormHeaders(),
         body: form,
       });
       const data = await res.json();
+      if(!res.ok) throw new Error(data.detail || "Connection request failed");
       setRunResult(data);
       setStep("result");
       if (!dryRun && data.status !== "error") {
@@ -1541,8 +1575,15 @@ function FileConnectModal({ connector, companyId, enterprises = [], onClose }) {
                     </div>
                   )}
                   <input type="file" accept={accept} className="hidden"
-                    onChange={e => setFile(e.target.files?.[0] || null)} />
+                    onChange={e => {setLocalError(""); setFile(e.target.files?.[0] || null)}} />
                 </label>
+                {onTransformSample && file && /\.(csv|xlsx?|json)$/i.test(file.name) && (
+                  <div className="mt-3 space-y-2">
+                    <Button type="button" disabled={analyzing} className="bg-emerald-600 text-white" onClick={useLocalSample}>Transform sample locally</Button>
+                    <p className="text-xs text-slate-500">Use up to 10 rows from the first sheet or JSON array without uploading.</p>
+                    {localError && <p role="alert" className="text-xs text-rose-700">{localError}</p>}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -1557,6 +1598,7 @@ function FileConnectModal({ connector, companyId, enterprises = [], onClose }) {
                   Detected: {suggestion.detected_entity}
                 </span>
               </div>
+              {onTransformSample && suggestion.preview_rows?.length > 0 && <Button type="button" onClick={()=>onTransformSample(suggestion.preview_rows,connector.name,connector.id)}>Transform sample ({suggestion.preview_rows.length} rows)</Button>}
               {suggestion.preview_rows?.length > 0 && (
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-[11px]">
@@ -1688,7 +1730,7 @@ function FileConnectModal({ connector, companyId, enterprises = [], onClose }) {
 
 // ── GoogleSheetsModal ────────────────────────────────────────────────────────
 // Fetches a public Google Sheet via CSV export and imports it
-function GoogleSheetsModal({ connector, companyId, enterprises = [], onClose }) {
+function GoogleSheetsModal({ connector, companyId, enterprises = [], onClose, onTransformSample }) {
   const { toast } = useToast();
   const [step, setStep]             = useState("url"); // url | preview | result
   const [sheetUrl, setSheetUrl]     = useState("");
@@ -1727,7 +1769,7 @@ function GoogleSheetsModal({ connector, companyId, enterprises = [], onClose }) 
       form.append("connector_id", "csv");
       const res = await fetch(`${RAILWAY_URL}/connectors/suggest-columns`, {
         method: "POST",
-        headers: RAILWAY_API_KEY ? { "x-api-key": RAILWAY_API_KEY } : {},
+        headers: await connectorFormHeaders(),
         body: form,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1759,10 +1801,11 @@ function GoogleSheetsModal({ connector, companyId, enterprises = [], onClose }) 
       }
       const res = await fetch(`${RAILWAY_URL}/connectors/run`, {
         method: "POST",
-        headers: formHeaders(),
+        headers: await connectorFormHeaders(),
         body: form,
       });
       const data = await res.json();
+      if(!res.ok) throw new Error(data.detail || "Connection request failed");
       setRunResult(data);
       setStep("result");
       if (!dryRun && data.status !== "error") {
@@ -1850,6 +1893,7 @@ function GoogleSheetsModal({ connector, companyId, enterprises = [], onClose }) 
               <p className="text-xs font-semibold text-slate-700">
                 {suggestion.row_count?.toLocaleString()} rows · {suggestion.columns?.length} columns
               </p>
+              {onTransformSample && suggestion.preview_rows?.length > 0 && <Button type="button" onClick={()=>onTransformSample(suggestion.preview_rows,connector.name,connector.id)}>Transform sample ({suggestion.preview_rows.length} rows)</Button>}
               {suggestion.preview_rows?.length > 0 && (
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-[11px]">
@@ -2628,60 +2672,7 @@ function WritebackSection({ currentUser }) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function Connectors() {
-  const { data: currentUser = null } = useQuery({
-    queryKey: ["currentUser"],
-    queryFn: () => ncClient.auth.me(),
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
-  const [dbModalConnector, setDbModalConnector]             = useState(null);
-  const [fileModalConnector, setFileModalConnector]         = useState(null);
-  const [sheetsModalConnector, setSheetsModalConnector]     = useState(null);
-  const [apiModalConnector, setApiModalConnector]           = useState(null);
-  const [scheduleModalConnector, setScheduleModalConnector] = useState(null);
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const companyId = currentUser?.company_id;
-
-  const { data: enterprises = [] } = useQuery({
-    queryKey: ["connector-enterprises", companyId],
-    queryFn: () => ncClient.entities.Enterprise.filter({ company_id: companyId }),
-    enabled: !!companyId,
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
-
-  const { data: catalogData = { connectors: STATIC_CATALOG }, isLoading: catalogLoading } = useQuery({
-    queryKey: ["connector-catalog"],
-    queryFn: async () => {
-      try {
-        const res = await fetch(`${RAILWAY_URL}/connectors/catalog`, { headers: API_HEADERS });
-        if (!res.ok) return { connectors: STATIC_CATALOG };
-        const data = await res.json();
-        // Merge: API wins for connectors it returns; static covers any gaps
-        const apiIds = new Set((data.connectors || []).map(c => c.id));
-        const merged = [
-          ...(data.connectors || []),
-          ...STATIC_CATALOG.filter(c => !apiIds.has(c.id)),
-        ];
-        return { connectors: merged };
-      } catch {
-        return { connectors: STATIC_CATALOG };
-      }
-    },
-    staleTime: 60_000,
-    refetchOnMount: "always",
-  });
-
-  const connectorsByCategory = catalogData.connectors.reduce((acc, conn) => {
-    const cat = conn.category || "other";
-    if (!acc[cat]) acc[cat] = [];
-    acc[cat].push(conn);
-    return acc;
-  }, {});
-
-  const CATEGORY_LABELS = {
+export const CATEGORY_LABELS = {
     database:     "Database / Data Warehouse",
     file:         "File Import",
     mobile_money: "Mobile Money",
@@ -2698,19 +2689,58 @@ export default function Connectors() {
     "hr_payroll", "health", "education", "pos", "government",
   ];
 
+
+export function useConnectorDirectory(companyId) {
+  const { data: enterprises = [] } = useQuery({
+    queryKey: ["connector-enterprises", companyId],
+    queryFn: () => ncClient.entities.Enterprise.filter({ company_id: companyId }),
+    enabled: !!companyId,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+
+  const { data: catalogData = { connectors: STATIC_CATALOG }, isLoading: catalogLoading } = useQuery({
+    queryKey: ["connector-catalog"],
+    queryFn: async () => {
+      try {
+        const res = await fetch(`${RAILWAY_URL}/connectors/catalog`, { headers: await authHeaders() });
+        if (!res.ok) return { connectors: STATIC_CATALOG, offline: true };
+        const data = await res.json();
+        // Merge: API wins for connectors it returns; static covers any gaps
+        const apiIds = new Set((data.connectors || []).map(c => c.id));
+        const merged = [
+          ...(data.connectors || []),
+          ...STATIC_CATALOG.filter(c => !apiIds.has(c.id)),
+        ];
+        return { connectors: merged };
+      } catch {
+        return { connectors: STATIC_CATALOG, offline: true };
+      }
+    },
+    staleTime: 60_000,
+    refetchOnMount: "always",
+  });
+
+  const connectorsByCategory = catalogData.connectors.reduce((acc, conn) => {
+    const cat = conn.category || "other";
+    if (!acc[cat]) acc[cat] = [];
+    acc[cat].push(conn);
+    return acc;
+  }, {});
+
   const sortedCategories = CATEGORY_ORDER
     .filter(cat => connectorsByCategory[cat])
     .concat(Object.keys(connectorsByCategory).filter(cat => !CATEGORY_ORDER.includes(cat)));
 
   const { data: runs = [], isLoading: runsLoading } = useQuery({
-    queryKey: ["connector-runs", currentUser?.company_id],
+    queryKey: ["connector-runs", companyId],
     queryFn: async () => {
-      if (!currentUser?.company_id) return [];
+      if (!companyId) return [];
       try {
         // Try python_layer run log first (scheduled runs)
         const res = await fetch(
-          `${RAILWAY_URL}/connectors/runs?company_id=${currentUser.company_id}&limit=100`,
-          { headers: API_HEADERS }
+          `${RAILWAY_URL}/connectors/runs?company_id=${companyId}&limit=100`,
+          { headers: await authHeaders() }
         );
         if (res.ok) {
           const data = await res.json();
@@ -2719,16 +2749,74 @@ export default function Connectors() {
       } catch {}
       // Fallback: Supabase ConnectorRun entity
       try {
-        return await ncClient.entities.ConnectorRun.filter({ company_id: currentUser.company_id });
+        return await ncClient.entities.ConnectorRun.filter({ company_id: companyId });
       } catch {
         return [];
       }
     },
-    enabled: !!currentUser?.company_id,
+    enabled: !!companyId,
     staleTime: 0,
     refetchOnMount: "always",
     refetchInterval: 30_000,
   });
+
+  const { data: schedulesData = { schedules: [] }, refetch: refetchSchedules } = useQuery({
+    queryKey: ["connector-schedules", companyId],
+    queryFn: async () => {
+      if (!companyId) return { schedules: [] };
+      try {
+        const res = await fetch(
+          `${RAILWAY_URL}/connectors/schedule?company_id=${companyId}`,
+          { headers: await authHeaders() }
+        );
+        if (res.ok) return res.json();
+      } catch {}
+      return { schedules: [], unavailable: true };
+    },
+    enabled: !!companyId,
+    staleTime: 60_000,
+    refetchOnMount: "always",
+  });
+
+  // Index schedules by connector_id for fast lookup
+  const scheduleByConnector = Object.fromEntries(
+    (schedulesData.schedules || []).map(s => [s.connector_id, s])
+  );
+
+  // Index last run time by connector_id
+  const lastRunByConnector = runs.reduce((acc, run) => {
+    const cid = run.connector_id;
+    if (!acc[cid] || run.started_at > acc[cid].started_at) {
+      acc[cid] = run;
+    }
+    return acc;
+  }, {});
+
+  return { enterprises, catalogData, catalogLoading, connectorsByCategory, sortedCategories, runs, runsLoading, schedulesData, refetchSchedules, scheduleByConnector, lastRunByConnector };
+}
+
+export function ConnectorSetup(props) {
+  const {connector} = props
+  const Form = DB_CONNECTOR_IDS.has(connector.id) || connector.category === 'database'
+    ? DatabaseConnectModal : connector.id === 'google_sheets' ? GoogleSheetsModal
+    : connector.category === 'file' ? FileConnectModal : ApiConnectModal
+  return <Form key={connector.id} {...props}/>
+}
+
+export default function Connectors({ onTransformSample } = {}) {
+  const { data: currentUser = null } = useQuery({
+    queryKey: ["currentUser"],
+    queryFn: () => ncClient.auth.me(),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const [activeConnector, setActiveConnector] = useState(null);
+  const [scheduleModalConnector, setScheduleModalConnector] = useState(null);
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const companyId = currentUser?.company_id;
+
+  const { enterprises, catalogData, catalogLoading, connectorsByCategory, sortedCategories, runs, runsLoading, schedulesData, refetchSchedules, scheduleByConnector, lastRunByConnector } = useConnectorDirectory(companyId);
 
   const { data: failedRowsData = { failed_rows: [] }, refetch: refetchFailedRows } = useQuery({
     queryKey: ["ingestion-failed-rows", currentUser?.company_id],
@@ -2781,38 +2869,6 @@ export default function Connectors() {
     onSuccess: () => refetchFailedRows(),
   });
 
-  const { data: schedulesData = { schedules: [] }, refetch: refetchSchedules } = useQuery({
-    queryKey: ["connector-schedules", currentUser?.company_id],
-    queryFn: async () => {
-      if (!currentUser?.company_id) return { schedules: [] };
-      try {
-        const res = await fetch(
-          `${RAILWAY_URL}/connectors/schedule?company_id=${currentUser.company_id}`,
-          { headers: API_HEADERS }
-        );
-        if (res.ok) return res.json();
-      } catch {}
-      return { schedules: [] };
-    },
-    enabled: !!currentUser?.company_id,
-    staleTime: 60_000,
-    refetchOnMount: "always",
-  });
-
-  // Index schedules by connector_id for fast lookup
-  const scheduleByConnector = Object.fromEntries(
-    (schedulesData.schedules || []).map(s => [s.connector_id, s])
-  );
-
-  // Index last run time by connector_id
-  const lastRunByConnector = runs.reduce((acc, run) => {
-    const cid = run.connector_id;
-    if (!acc[cid] || run.started_at > acc[cid].started_at) {
-      acc[cid] = run;
-    }
-    return acc;
-  }, {});
-
   const needsReviewRuns = runs.filter(r => r.status === "needs_review");
 
   const { data: masterData = [] } = useQuery({
@@ -2843,17 +2899,8 @@ export default function Connectors() {
   });
 
   function handleConnect(conn) {
-    if (DB_CONNECTOR_IDS.has(conn.id) || conn.category === "database") {
-      setDbModalConnector(conn);
-    } else if (conn.id === "google_sheets") {
-      setSheetsModalConnector(conn);
-    } else if (conn.category === "file" && conn.status === "available") {
-      setFileModalConnector(conn);
-    } else if (conn.status === "available") {
-      setApiModalConnector(conn);
-    } else {
-      toast({ title: conn.name, description: "This connector is coming soon." });
-    }
+    if (conn.status === "available") setActiveConnector(conn)
+    else toast({ title: conn.name, description: "This connector is coming soon." })
   }
 
   if (!currentUser) {
@@ -2867,45 +2914,8 @@ export default function Connectors() {
   return (
     <div className="space-y-12">
 
-      {/* Database modal */}
-      {dbModalConnector && (
-        <DatabaseConnectModal
-          connector={dbModalConnector}
-          companyId={currentUser.company_id}
-          enterprises={enterprises}
-          onClose={() => setDbModalConnector(null)}
-        />
-      )}
-
-      {/* File upload modal (excel, csv, json_xml) */}
-      {fileModalConnector && (
-        <FileConnectModal
-          connector={fileModalConnector}
-          companyId={currentUser.company_id}
-          enterprises={enterprises}
-          onClose={() => setFileModalConnector(null)}
-        />
-      )}
-
-      {/* Google Sheets modal */}
-      {sheetsModalConnector && (
-        <GoogleSheetsModal
-          connector={sheetsModalConnector}
-          companyId={currentUser.company_id}
-          enterprises={enterprises}
-          onClose={() => setSheetsModalConnector(null)}
-        />
-      )}
-
-      {/* API connector modal (Stripe, ADP, QuickBooks, OpenMRS, etc.) */}
-      {apiModalConnector && (
-        <ApiConnectModal
-          connector={apiModalConnector}
-          companyId={currentUser.company_id}
-          enterprises={enterprises}
-          onClose={() => setApiModalConnector(null)}
-        />
-      )}
+      {activeConnector && <ConnectorSetup connector={activeConnector} companyId={companyId} enterprises={enterprises}
+        onTransformSample={onTransformSample} onClose={()=>setActiveConnector(null)} />}
 
       {/* Schedule modal */}
       {scheduleModalConnector && (
@@ -2970,7 +2980,7 @@ export default function Connectors() {
       <div>
         <h2 className="text-2xl font-bold text-slate-800 mb-2">Available Connectors</h2>
         <p className="text-sm text-slate-500 mb-6">
-          Connect any external data source. All 35 connectors across 9 categories are live.
+          Browse {catalogData.connectors.length} connectors across {sortedCategories.length} categories. {catalogData.offline && "Showing the built-in catalog. The connector service is unavailable."}
         </p>
 
         {catalogLoading ? (

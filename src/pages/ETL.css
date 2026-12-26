@@ -1,0 +1,158 @@
+.etl {
+  background: #f6f8fb;
+  color: #203248;
+  padding: clamp(14px, 3vw, 38px);
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  font-size: 14px;
+}
+.etl > header,
+.etl-line,
+.etl-row,
+.etl > nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.etl > nav {
+  justify-content: flex-start;
+  gap: 5px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #dae4ea;
+}
+.etl > header h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.etl > header small,
+.etl-steps small {
+  font-weight: 700;
+  color: #087567;
+  letter-spacing: 0.1em;
+}
+.etl > fieldset,
+.etl > fieldset section {
+  min-width: 0;
+}
+.etl-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 14px;
+}
+.etl > fieldset section,
+.etl > section,
+.etl-row {
+  padding: 18px;
+  background: white;
+  border: 1px solid #dae4ea;
+  border-radius: 14px;
+  margin-bottom: 16px;
+}
+.etl > fieldset label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  margin-top: 10px;
+}
+.etl > fieldset input,
+.etl > fieldset select,
+.etl-line input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #d1dce5;
+  padding: 9px;
+  border-radius: 7px;
+  background: white;
+  font-size: 14px;
+  font-weight: 400;
+}
+.etl > .etl-line input {
+  max-width: 250px;
+}
+.etl > fieldset textarea,
+.etl > section pre {
+  width: 100%;
+  min-height: 135px;
+  background: #112338;
+  color: #cbf7eb;
+  font: 14px/1.65 monospace;
+  padding: 14px;
+  border-radius: 9px;
+  overflow: auto;
+}
+.etl > fieldset h2,
+.etl > section h2,
+.etl > h2,
+.etl-line h2 {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 6px 0;
+}
+.etl > fieldset p,
+.etl > p {
+  margin: 12px 0;
+  color: #50637a;
+}
+.etl > p[role] {
+  padding: 13px;
+  background: #fff4d8;
+  color: #754412;
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+.etl > button,
+.etl > header button,
+.etl > nav button,
+.etl > fieldset button,
+.etl-row button,
+.etl-line button {
+  padding: 9px 13px;
+  font-weight: 600;
+  border-radius: 8px;
+  background: #e5edf4;
+}
+.etl > nav button[aria-pressed="true"],
+.etl > fieldset button.primary,
+.etl > header button {
+  background: #086c61;
+  color: white;
+  margin-right: 6px;
+}
+.etl > fieldset:disabled {
+  opacity: 0.6;
+}
+.etl-row {
+  margin-bottom: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.etl-scroll {
+  overflow: auto;
+  max-height: 430px;
+}
+.etl-scroll table {
+  min-width: 100%;
+  font-size: 13px;
+  text-align: left;
+}
+.etl-scroll th,
+.etl-scroll td {
+  padding: 9px;
+  border-bottom: 1px solid #e2e8f0;
+  min-width: 115px;
+  max-width: 480px;
+  overflow-wrap: anywhere;
+}
+.etl-scroll th {
+  position: sticky;
+  top: 0;
+  background: #edf4f6;
+}
