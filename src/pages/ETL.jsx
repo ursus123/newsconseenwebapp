@@ -1,6 +1,7 @@
 import { snapshotInsert, readSnapshot, readTable } from "@/services/etlBatches";
 import { MAX_BYTES, BATCH_ROWS } from "@/services/etlLimits";
 import Lineage from "@/components/pipelines/Lineage";
+import Automation from "@/components/pipelines/Automation";
 import {
   apiEvidence,
   fileEvidence,
@@ -125,6 +126,7 @@ function Workspace({ company, reports }) {
   const [preview, setPreview] = useState(null);
   const [files, setFiles] = useState({});
   const [samples, setSamples] = useState({});
+  const [execution, setExecution] = useState({});
   const [results, setResults] = useState([]);
   const [local, setLocal] = useState([]);
   const [legacyReview, setLegacyReview] = useState(false);
@@ -217,12 +219,14 @@ function Workspace({ company, reports }) {
   const update = (patch) => {
     setConfig((old) => ({ ...old, ...patch }));
     setPreview(null);
+    setExecution({});
     setResults([]);
     setMessage("");
   };
   function navigate(next) {
     setTab(next);
     setPreview(null);
+    setExecution({});
     setResults([]);
     setFilter("");
     setMessage("");
@@ -403,6 +407,10 @@ function Workspace({ company, reports }) {
     return executePipeline(config, {
       read: (key, id, input, capture) => read(key, id, input, cache, capture),
       notebook: runNotebook,
+      onStep:
+        cache === responses.current
+          ? (id, state) => setExecution((old) => ({ ...old, [id]: state }))
+          : undefined,
       stop,
       resolveNotebook: (id) =>
         NotebookStore.get(id)
@@ -415,6 +423,7 @@ function Workspace({ company, reports }) {
     responses.current.clear();
     showRaw(null);
     setPreview(null);
+    setExecution({});
     setResults([]);
     runController.current = new AbortController();
     try {
@@ -658,6 +667,7 @@ function Workspace({ company, reports }) {
             setSamples(copy);
           }}
           graph={config}
+          execution={execution}
           inputFor={inputFor}
           onApiPreview={previewMapping}
           change={(patch, layout) =>
@@ -687,6 +697,7 @@ function Workspace({ company, reports }) {
       ) : (
         !["Connectors", "Ingestion"].includes(tab) && (
           <>
+            {tab === "Monitoring" && <Automation company={company} />}
             {tab === "Saved pipelines" && local.length > 0 && (
               <section className="etl-import">
                 <h2>On this device</h2>

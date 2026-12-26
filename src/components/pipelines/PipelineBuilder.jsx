@@ -66,7 +66,13 @@ import {
   step,
   pipeline,
   canLink,
+  linkError,
+  inputName,
+  isPython,
+  inputLimits,
+  connectedScript,
 } from "@/services/etlGraph";
+import { displayEdges, edgeUnderPointer } from "./Connections";
 import "../ETLCanvas.css";
 
 const NODE_TYPES = {
@@ -465,17 +471,17 @@ function SymbolIcon({ kind }) {
 }
 function Block({ data, selected }) {
   const { kind } = data,
-    group = stage(kind);
+    group = isPython(kind) && !data.connectedInput ? "source" : stage(kind);
   const detail = draftKinds.includes(kind)
     ? "Design only"
     : data.caption ||
       (group === "source"
-        ? kind === "web"
-          ? "Website or download"
-          : kind === "pythonInput"
-            ? "Python / pandas"
+        ? isPython(kind)
+          ? "Generate with pandas"
+          : kind === "web"
+            ? "Website or download"
             : data.source || "Choose source"
-        : kind === "Python"
+        : isPython(kind)
           ? "Python · pandas"
           : kind === "SQL"
             ? "SQLite"
@@ -491,10 +497,24 @@ function Block({ data, selected }) {
                   : "New snapshot");
   return (
     <div className={"flow-card " + (selected ? "active" : "")}>
-      {(group !== "source" || kind === "api") && (
-        <Handle type="target" position={Position.Left} />
+      {inputLimits(data)[1] > 0 && (
+        <Handle
+          type="target"
+          position={Position.Left}
+          data-reason={data.linkIssue}
+          title={data.linkIssue || "Input · drop a connection here"}
+          className={
+            data.linkIssue === undefined
+              ? ""
+              : data.linkIssue
+                ? "blocked"
+                : "available"
+          }
+        />
       )}
-      <small>{groups[group]}</small>
+      <small>
+        {groups[group]} {data.runState && " · " + data.runState}
+      </small>
       <div>
         {["database", "connector"].includes(kind) && data.providerId ? (
           <ProviderMark id={data.providerId} category={data.category} />
@@ -516,7 +536,11 @@ function Block({ data, selected }) {
         </div>
       </div>
       {group !== "destination" && (
-        <Handle type="source" position={Position.Right} />
+        <Handle
+          type="source"
+          position={Position.Right}
+          title="Output · drag to an input or empty space"
+        />
       )}
     </div>
   );
@@ -536,6 +560,7 @@ export default function PipelineBuilder(props) {
 }
 function Board({
   graph,
+  execution = {},
   change: commit,
   onCloneInputs,
   busy,
@@ -554,6 +579,10 @@ function Board({
   inputFor,
 }) {
   const { nodes, edges } = graph;
+  const [linkStart, setLinkStart] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [suggest, setSuggest] = useState(null);
+  const [hover, setHover] = useState(null);
   const [selected, select] = useState(null);
   const flow = useReactFlow();
   const node = nodes.find((n) => n.id === selected);
@@ -578,6 +607,8 @@ function Board({
   const active = picked[0];
   const lines = edges.filter((e) => e.selected);
   function dismiss() {
+    setNotice("");
+    setSuggest(null);
     setMenu(false);
     setRenaming(false);
     select(null);
@@ -631,8 +662,18 @@ function Board({
       ),
     });
   }
-  function insertTransform(kind) {
-    const edge = lines[0];
+  function insertTransform(kind, edge = lines[0], existing) {
+    setHover(null);
+    if (!edge || !types[kind]) return;
+    if (nodes.find((n) => n.id === edge.target)?.data.kind === "raw") {
+      setNotice("Raw snapshots must connect directly to the extract step.");
+      return;
+    }
+    if (stage(kind) !== "transform" || draftKinds.includes(kind)) {
+      setNotice("Drop a transformation on a connection.");
+      return;
+    }
+    dismiss();
     const from = nodes.find((n) => n.id === edge.source).position;
     const to = nodes.find((n) => n.id === edge.target).position;
     const horizontal = to.x - from.x >= 215;
@@ -641,11 +682,17 @@ function Board({
       x: horizontal ? from.x + 268 : (from.x + to.x) / 2,
       y: (from.y + to.y) / 2,
     });
-    const shifted = nodes.map((n) =>
-      gap && n.position.x >= to.x
-        ? { ...n, position: { ...n.position, x: n.position.x + gap } }
-        : n,
-    );
+    if (existing) {
+      next.id = existing.id;
+      next.data = existing.data;
+    }
+    const shifted = nodes
+      .filter((n) => n.id !== existing?.id)
+      .map((n) =>
+        gap && n.position.x >= to.x
+          ? { ...n, position: { ...n.position, x: n.position.x + gap } }
+          : n,
+      );
     while (
       shifted.some(
         (n) =>
@@ -654,8 +701,15 @@ function Board({
       )
     )
       next.position.y += 125;
+    const placed = shifted.map((n) => ({ ...n, selected: false }));
+    placed.splice(existing ? nodes.indexOf(existing) : nodes.length, 0, {
+      ...existing,
+      ...next,
+      dragging: false,
+      selected: true,
+    });
     change({
-      nodes: [...shifted, { ...next, selected: true }],
+      nodes: placed,
       edges: edges.flatMap((e) =>
         e.id !== edge.id
           ? [e]
@@ -784,6 +838,17 @@ function Board({
     const end = nodes.find((n) => stage(n.data.kind) === "destination");
     const prior = end && edges.find((e) => e.target === end.id);
     const before = last || nodes.find((n) => n.id === prior?.source);
+    if (
+      !point &&
+      !upstream &&
+      prior &&
+      !last &&
+      group === "transform" &&
+      end.data.kind === "raw"
+    ) {
+      setNotice("Raw snapshots must connect directly to the extract step.");
+      return;
+    }
     const next = step(
       kind,
       point || {
@@ -799,7 +864,10 @@ function Board({
         links = [...links, link];
     };
     if (upstream) {
-      next.position = { x: upstream.position.x + 268, y: upstream.position.y };
+      next.position = point || {
+        x: upstream.position.x + 268,
+        y: upstream.position.y,
+      };
       connect(upstream, next);
       while (
         nodes.some(
@@ -926,13 +994,14 @@ function Board({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <p>Click to add or drag to place</p>
+          <p>Drag steps onto the canvas or a line</p>
           {Object.entries(groups).map(([group, label]) => (
             <div key={group}>
               <small>{label}</small>
               {Object.entries(types)
                 .filter(
                   ([k, [label]]) =>
+                    k !== "pythonInput" &&
                     stage(k) === group &&
                     (label + " " + (hints[k] || ""))
                       .toLowerCase()
@@ -965,9 +1034,24 @@ function Board({
           className="flow-board"
           ref={board}
           tabIndex={-1}
-          onDragOver={(e) => e.preventDefault()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setHover(edgeUnderPointer(e, board.current));
+          }}
+          onDragLeave={(e) => {
+            if (!board.current.contains(e.relatedTarget)) setHover(null);
+          }}
           onDrop={(e) => {
             e.preventDefault();
+            setHover(null);
+            const hit = edges.find(
+              (edge) => edge.id === edgeUnderPointer(e, board.current),
+            );
+            if (hit)
+              return insertTransform(
+                e.dataTransfer.getData("application/etl-step"),
+                hit,
+              );
             add(
               e.dataTransfer.getData("application/etl-step"),
               flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
@@ -975,8 +1059,65 @@ function Board({
           }}
         >
           <ReactFlow
-            nodes={nodes}
-            edges={edges}
+            nodes={nodes.map((n) => ({
+              ...n,
+              data: {
+                ...n.data,
+                runState: execution[n.id]?.status,
+                connectedInput: edges.some((e) => e.target === n.id),
+                linkIssue: linkStart
+                  ? linkError(
+                      {
+                        nodes,
+                        edges: edges.filter(
+                          (e) => e.id !== reconnecting.current,
+                        ),
+                      },
+                      { source: linkStart, target: n.id },
+                    )
+                  : undefined,
+              },
+            }))}
+            edges={displayEdges(graph, execution, hover)}
+            connectionRadius={26}
+            connectionLineStyle={{ stroke: "#1671cd", strokeWidth: 2.5 }}
+            onConnectStart={(_, start) => {
+              setNotice("");
+              setSuggest(null);
+              if (start.handleType === "source") setLinkStart(start.nodeId);
+            }}
+            onConnectEnd={(event, state) => {
+              setLinkStart(null);
+              if (state.isValid || reconnecting.current || !state.fromNode)
+                return;
+              const p = event.changedTouches?.[0] || event;
+              const el = document.elementFromPoint(p.clientX, p.clientY);
+              const target =
+                state.toNode?.id ||
+                el?.closest(".react-flow__node")?.getAttribute("data-id");
+              const source = state.fromNode.id;
+              if (target) {
+                const link =
+                  state.fromHandle.type === "source"
+                    ? { source, target }
+                    : { source: target, target: source };
+                setNotice(
+                  linkError(graph, link) || "Drop on the connection circle.",
+                );
+                return;
+              }
+              if (
+                state.fromHandle.type === "source" &&
+                el?.closest(".react-flow__pane") &&
+                board.current.contains(el)
+              ) {
+                const point = flow.screenToFlowPosition({
+                  x: p.clientX,
+                  y: p.clientY,
+                });
+                setSuggest({ source, point: { x: point.x, y: point.y - 40 } });
+              }
+            }}
             nodeTypes={nodeTypes}
             defaultEdgeOptions={defaults}
             fitView
@@ -994,8 +1135,30 @@ function Board({
                 move ? "drag" : null,
               );
             }}
-            onNodeDragStop={() => {
+            onNodeDrag={(event, n) => {
+              if (
+                stage(n.data.kind) === "transform" &&
+                !edges.some((e) => e.source === n.id || e.target === n.id)
+              )
+                setHover(edgeUnderPointer(event, board.current));
+            }}
+            onNodeDragStop={(event, n, group) => {
               typing.current = null;
+              setHover(null);
+              const edge = edges.find(
+                (e) => e.id === edgeUnderPointer(event, board.current),
+              );
+              if (
+                edge &&
+                group.length === 1 &&
+                stage(n.data.kind) === "transform" &&
+                !edges.some((e) => e.source === n.id || e.target === n.id)
+              )
+                insertTransform(
+                  n.data.kind,
+                  edge,
+                  nodes.find((item) => item.id === n.id),
+                );
             }}
             onEdgesChange={(changes) =>
               change({ edges: applyEdgeChanges(changes, edges) }, true)
@@ -1009,7 +1172,19 @@ function Board({
             onReconnectStart={(_, edge) => {
               reconnecting.current = edge.id;
             }}
-            onReconnectEnd={() => {
+            onReconnectEnd={(_, edge, side, state) => {
+              if (!state.isValid && state.toNode) {
+                const link =
+                  state.fromHandle.type === "source"
+                    ? { source: state.fromNode.id, target: state.toNode.id }
+                    : { source: state.toNode.id, target: state.fromNode.id };
+                setNotice(
+                  linkError(
+                    { nodes, edges: edges.filter((e) => e.id !== edge.id) },
+                    link,
+                  ),
+                );
+              }
               reconnecting.current = null;
             }}
             onReconnect={(edge, link) => {
@@ -1047,9 +1222,7 @@ function Board({
             }}
             onPaneClick={dismiss}
             onEdgeClick={dismiss}
-            onEdgeDoubleClick={(_, edge) =>
-              change({ edges: edges.filter((e) => e.id !== edge.id) })
-            }
+
             multiSelectionKeyCode={["Control", "Meta", "Shift"]}
             deleteKeyCode={null}
           >
@@ -1175,29 +1348,78 @@ function Board({
                 </div>
               </NodeToolbar>
             )}
-            {!active && lines.length > 0 && !busy && (
-              <div className="line-tools nodrag nopan">
-                {lines.length === 1 && (
+            {(notice || suggest) && (
+              <div className="line-tools nodrag nopan" role="status">
+                {notice || (
                   <select
+                    aria-label="Connect a step"
                     value=""
-                    aria-label="Insert transform"
-                    onChange={(e) => insertTransform(e.target.value)}
-                  >
-                    <option disabled value="">
-                      Insert transform...
-                    </option>
-                    {Object.keys(types)
-                      .filter(
-                        (k) =>
-                          stage(k) === "transform" && !draftKinds.includes(k),
+                    onChange={(e) =>
+                      add(
+                        e.target.value,
+                        suggest.point,
+                        nodes.find((n) => n.id === suggest.source),
                       )
-                      .map((k) => (
-                        <option key={k} value={k}>
-                          {types[k][0]}
+                    }
+                  >
+                    <option value="" disabled>
+                      Connect a step…
+                    </option>
+                    {Object.entries(types)
+                      .filter(
+                        ([kind]) =>
+                          kind !== "pythonInput" &&
+                          !draftKinds.includes(kind) &&
+                          canLink(
+                            {
+                              nodes: [
+                                ...nodes,
+                                { id: "new-step", data: { kind } },
+                              ],
+                              edges,
+                            },
+                            { source: suggest.source, target: "new-step" },
+                          ),
+                      )
+                      .map(([kind, [name]]) => (
+                        <option key={kind} value={kind}>
+                          {name}
                         </option>
                       ))}
                   </select>
                 )}
+                <button aria-label="Dismiss" onClick={dismiss}>
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+            {!suggest && !notice && !active && lines.length > 0 && !busy && (
+              <div className="line-tools nodrag nopan">
+                {lines.length === 1 &&
+                  nodes.find((n) => n.id === lines[0].target)?.data.kind !==
+                    "raw" && (
+                    <select
+                      value=""
+                      aria-label="Insert transform"
+                      onChange={(e) => insertTransform(e.target.value)}
+                    >
+                      <option disabled value="">
+                        Insert transform...
+                      </option>
+                      {Object.keys(types)
+                        .filter(
+                          (k) =>
+                            k !== "pythonInput" &&
+                            stage(k) === "transform" &&
+                            !draftKinds.includes(k),
+                        )
+                        .map((k) => (
+                          <option key={k} value={k}>
+                            {types[k][0]}
+                          </option>
+                        ))}
+                    </select>
+                  )}
                 <button className="step-unlink" onClick={() => erase()}>
                   <Unlink size={14} />
                   Remove connection
@@ -1234,8 +1456,7 @@ function Board({
           )}
           {nodes.length > 0 && (
             <div className="flow-hint">
-              Click for actions &middot; Double-click to edit &middot;
-              Shift-click to select multiple
+              Drag right circle to left circle &middot; Drop on a line to insert
             </div>
           )}
         </div>
@@ -1318,12 +1539,43 @@ function Board({
               {multiInput.includes(data.kind) && (
                 <>
                   <p>
-                    Connect up to two inputs. First = source, second = second.
+                    {data.kind === "join"
+                      ? "Connect left and right inputs."
+                      : data.kind === "union"
+                        ? "Connect at least two inputs to stack rows."
+                        : "Drag an output to the left circle. Inputs are named in connection order."}
                   </p>
                   {parents.map((n, i) => (
                     <p key={n.id}>
-                      {i ? "Right" : "Left"} -{" "}
-                      {n.data.caption || n.data.source || n.data.kind}
+                      {data.kind === "join"
+                        ? i
+                          ? "Right"
+                          : "Left"
+                        : inputName(i)}{" "}
+                      -{" "}
+                      {n.data.alias ||
+                        n.data.caption ||
+                        n.data.source ||
+                        n.data.kind}
+                      {parents.length > 2 && i > 0 && (
+                        <button
+                          aria-label={"Move " + inputName(i) + " up"}
+                          onClick={() => {
+                            const order = edges.filter(
+                              (e) => e.target === selected,
+                            );
+                            [order[i - 1], order[i]] = [order[i], order[i - 1]];
+                            change({
+                              edges: [
+                                ...edges.filter((e) => e.target !== selected),
+                                ...order,
+                              ],
+                            });
+                          }}
+                        >
+                          Move up
+                        </button>
+                      )}
                     </p>
                   ))}
                   {parents.length === 2 && (
@@ -1417,7 +1669,7 @@ function Board({
               {["Python", "SQL", "pythonInput"].includes(data.kind) && (
                 <>
                   <label>
-                    {data.kind === "pythonInput"
+                    {isPython(data.kind) && !parents.length
                       ? "Optional source table"
                       : "Additional table"}
                     <select
@@ -1454,22 +1706,29 @@ function Board({
                     </label>
                   )}
                   <p>
-                    {data.kind !== "SQL"
-                      ? data.kind === "pythonInput"
-                        ? "Create output as a pandas DataFrame. The optional table is available as df. Runs in the browser."
-                        : "Use df for incoming rows. Set output to a DataFrame."
-                      : "Query the source table with SQLite."}{" "}
+                    {isPython(data.kind)
+                      ? parents.length
+                        ? 'Use df for the first input and get_table("second") or get_table("input_3") for others. Set output to a DataFrame.'
+                        : "Generate a pandas DataFrame in output, choose a table for df, or connect an input."
+                      : "Query source, second, input_3 and subsequent tables with SQLite."}{" "}
                     {data.join &&
                       "Additional table: " +
                         (data.join === "persons" ? "people" : data.join)}
                   </p>
-                  {data.kind === "pythonInput" && !data.notebookId && (
+                  {isPython(data.kind) && !data.notebookId && (
                     <label>
                       Insert code at end
                       <select
                         value=""
                         onChange={(e) =>
-                          patch({ script: data.script + "\n" + e.target.value })
+                          patch({
+                            script:
+                              (parents.length
+                                ? connectedScript(data)
+                                : data.script) +
+                              "\n" +
+                              e.target.value,
+                          })
                         }
                       >
                         <option disabled value="">
@@ -1499,7 +1758,9 @@ function Board({
                             .map((c) => c.source)
                             .join("\n\n") ||
                           "Local notebook missing. Choose another."
-                        : data.script
+                        : parents.length
+                          ? connectedScript(data)
+                          : data.script
                     }
                     onChange={(e) => patch({ script: e.target.value })}
                   />

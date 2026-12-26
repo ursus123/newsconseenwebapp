@@ -176,7 +176,10 @@ export async function traceStep({
   const entry = {
     id,
     kind,
-    stage: stage(kind),
+    stage:
+      ["pythonInput", "Python"].includes(kind) && !parents.length
+        ? "source"
+        : stage(kind),
     operation: actions[kind] || kind,
     label: label(data.alias || data.caption),
     parents: input.map((p) => p.id),

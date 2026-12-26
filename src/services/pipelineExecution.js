@@ -1,5 +1,11 @@
 import { createRun, traceStep } from "./etlProvenance.js";
-import { plan, stage } from "./etlGraph.js";
+import {
+  plan,
+  stage,
+  inputName,
+  isPython,
+  connectedScript,
+} from "./etlGraph.js";
 import { prepare, productDiff, validateRows } from "./etl.js";
 
 function required(value, label) {
@@ -50,7 +56,7 @@ function filter(rows, { operator, column, value }) {
 
 export async function executePipeline(
   graph,
-  { read, notebook, stop, resolveNotebook },
+  { read, notebook, stop, resolveNotebook, onStep },
 ) {
   const order = plan(graph, stop),
     outputs = new Map(),
@@ -109,8 +115,9 @@ export async function executePipeline(
     const sql = (query) =>
       evaluate({ source: rows }, "output = sql(" + JSON.stringify(query) + ")");
     try {
-      if (stage(kind) === "source") {
-        if (kind === "pythonInput") {
+      onStep?.(id, { status: "running" });
+      if (stage(kind) === "source" || (isPython(kind) && !incoming.length)) {
+        if (isPython(kind)) {
           const tables = {};
           if (data.join) tables.source = await table(data.join);
           rows = await evaluate(
@@ -136,7 +143,8 @@ export async function executePipeline(
         }
       } else if (kind === "filter") rows = filter(rows, data);
       else if (kind === "Visual") rows = prepare(rows, data);
-      else if (kind === "union") rows = validateRows([...rows, ...second]);
+      else if (kind === "union")
+        rows = validateRows(incoming.flatMap((key) => outputs.get(key)));
       else if (kind === "validate") {
         const fields = required(data.fields, "required columns")
           .split(",")
@@ -183,7 +191,7 @@ export async function executePipeline(
           { source: rows, second },
           'output = df.merge(inputs["second"], how="' + how + '"' + keys + ")",
         );
-      } else if (kind === "Python" || kind === "SQL") {
+      } else if (isPython(kind) || kind === "SQL") {
         const tables = { source: rows };
         const first = order.find((n) => n.id === incoming[0]);
         const name = first.data.source;
@@ -198,7 +206,9 @@ export async function executePipeline(
           ].includes(name)
         )
           tables[name === "persons" ? "people" : name] = rows;
-        if (second) tables.second = second;
+        incoming.slice(1).forEach((key, i) => {
+          tables[inputName(i + 1)] = outputs.get(key);
+        });
         if (data.join)
           tables[data.join === "persons" ? "people" : data.join] = await table(
             data.join,
@@ -212,7 +222,7 @@ export async function executePipeline(
                   resolveNotebook?.(data.notebookId),
                   "a linked notebook available on this device",
                 )
-              : data.script,
+              : connectedScript(data),
         );
       } else if (kind === "products")
         rows = productDiff(rows, await table("products"));
@@ -230,6 +240,10 @@ export async function executePipeline(
       });
       traces.set(id, provenance);
       outputs.set(id, rows);
+      onStep?.(id, {
+        status: rows.length ? "success" : "warning",
+        count: rows.length,
+      });
       results.push({
         id,
         kind,
@@ -240,6 +254,7 @@ export async function executePipeline(
         output: stage(kind) === "destination",
       });
     } catch (e) {
+      onStep?.(id, { status: "failed" });
       throw Error(
         "Step " + (results.length + 1) + " (" + kind + "): " + e.message,
       );

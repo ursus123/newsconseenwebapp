@@ -73,6 +73,26 @@ Simplify names uses the last field in each selected path, converts it to snake_c
 
 Public GET connections can run in the browser or on the Newsconseen server. Switch Execution in the request pane, review the public values, test and choose Use in pipeline. A changed connection is saved separately on this device. Legacy connections with private settings offer a blank public copy. POST remains server-only. Changing the endpoint or method resets the proposed mapping. Switching execution mode retains it.
 
+## Phase 10 / Connecting pipeline steps
+
+Drag from a right output circle to a left input circle. Green inputs accept the connection. Red inputs explain the conflict on hover or drop. Drop an output on open canvas to choose the next step. To branch, drag another line from the same output. A preview executes a shared upstream step once.
+
+Click a line to insert a transformation or remove the connection. Drag its endpoint to reconnect it. Delete and Backspace remove the selection. Ctrl+Z or Cmd+Z undoes the change. You can also drop a transformation from the sidebar or an unconnected transformation from the canvas onto a line. Raw snapshots must stay directly connected to an extract step.
+
+Python notebook can create a DataFrame in `output` without a connection. With incoming data, `df` contains the first input. Read later inputs using `get_table("second")`, `get_table("input_3")` and so on. SQL queries use the same table names starting with `source`. Check the input order in the step panel before running. Union stacks two or more inputs in that order. Python and SQL still require an interactive session.
+
+Preview lines show the upstream row count. Gray means ready, blue indicates execution, green indicates success, orange indicates a warning and red marks a failed step's connections. Dashed lines flag incomplete steps. A successful preview still requires approval to save an output.
+
+## Phase 9 / Scheduling and monitoring
+
+Save a pipeline in Builder, then open Monitoring and choose New schedule. Select one of the 200 most recent saved versions. Choose hourly, daily or weekly execution and a database time zone such as America/Chicago. Review the sources and destinations before enabling. Later edits to the canvas or local API notebook do not change the schedule. Create a replacement schedule for a new version.
+
+The worker supports workspace tables, stored snapshots and reviewed server GET requests. Use saved credentials for authentication. Only public API results can supply chained request values. Filters, visual cleanup, validation and unions can write raw, warehouse or report snapshots. Product mutations, local files and executable notebooks need interactive review.
+
+Monitoring refreshes every 15 seconds and lists your last 100 runs. Run now queues one execution, including when the timer is paused. Pause and Remove cancel active work. Already issued requests may finish, but cancelled workers cannot publish. Retry creates a new run. Temporary errors and expired workers get up to three attempts in total. Refresh the asset list to see new outputs.
+
+For deployment, apply migration 023 after 020 and 021 on Supabase with pg_cron and pg_net available. Deploy both API endpoints with the existing vault gateway and Supabase environment variables. Set the trusted HTTPS origin in etl_private.scheduler (one row, no trailing slash). Never use a client-supplied host. Check the heartbeat and verify a timer run before enabling business schedules. Cron checks every minute. A missed interval is coalesced, and a schedule with an active job skips overlapping runs. The heartbeat alone does not confirm worker availability.
+
 ## Phase 4 / Chained API requests
 
 Double-click a configured API step and choose Chain API to add a connected API node. Alternatively drag from any source or transformation output to the left handle on an API. Each API accepts one incoming edge. Insert a filter or notebook upstream when you need to select or reshape the inputs.

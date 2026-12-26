@@ -216,10 +216,38 @@ def apply_auth(path, headers, credential):
     return path
 
 
-def dispatch(data, token, info):
+def scheduled_auth(token, node, host, data):
+    if data.get("method","GET") != "GET" or "action" in data:
+        raise Failure(400, "Scheduled requests require GET.")
+    if not re.fullmatch(r"Bearer [0-9a-f-]{36}", token) or not re.fullmatch(r"[0-9a-f-]{36}",node):
+        raise Failure(403, "Invalid job.")
+    gateway = os.environ.get("ETL_VAULT_GATEWAY", "").strip()
+    if len(gateway) < 40:
+        raise Failure(503, "Scheduler unavailable.")
+    key = os.environ["VITE_SUPABASE_ANON_KEY"]
+    conn = http.client.HTTPSConnection(urlsplit(os.environ["VITE_SUPABASE_URL"]).hostname, timeout=8)
+    try:
+        conn.request("POST","/rest/v1/rpc/etl_work",body=json.dumps({
+            "gateway_key":gateway,"operation":"auth","token":token[7:],
+            "item":{"node":node,"host":host,"id":data.get("credentialId")}
+        }).encode(),headers={"apikey":key,"Content-Type":"application/json"})
+        result=conn.getresponse()
+        if result.status != 200:
+            raise Failure(403, "Scheduled access or credential unavailable.")
+        credential = json.loads(result.read(32768))["credential"]
+        if data.get("credentialId") and not credential:
+            raise Failure(403, "Scheduled credential unavailable.")
+        return credential
+    finally:
+        conn.close()
+
+
+def dispatch(data, token, info, job_node=None):
     if not isinstance(data, dict) or "url" not in data:
         raise Failure(400, "Provide a URL and supported request options.")
     host, _ = target(data["url"])
+    if job_node is not None and "action" in data:
+        raise Failure(403, "Scheduled runs cannot manage credentials.")
     if "action" in data:
         item = credential_item(data)
         result = vault(token, data["action"], host, item)
@@ -230,7 +258,9 @@ def dispatch(data, token, info):
     if set(data) - {"url", "method", "headers", "body", "responseFormat", "credentialId"}:
         raise Failure(400, "Provide a URL and supported request options.")
     auth = None
-    if "credentialId" in data:
+    if job_node is not None:
+        auth = scheduled_auth(token,job_node,host,data)
+    elif "credentialId" in data:
         auth = vault(token, "use", host, {"id": credential_id(data["credentialId"])})
     try:
         payload = extract(data["url"], data.get("method", "GET"), data.get("headers"),
@@ -335,9 +365,11 @@ class handler(BaseHTTPRequestHandler):
             if not 0 < length <= 16384:
                 raise Failure(413, "Check request size.")
             token = self.headers.get("Authorization", "")
-            authenticate(token)
+            job_node = self.headers.get("X-ETL-Step")
+            if job_node is None:
+                authenticate(token)
             data = json.loads(self.rfile.read(length))
-            payload, code = dispatch(data, token, info), 200
+            payload, code = dispatch(data, token, info, job_node), 200
         except Exception as exc:
             code, message = 502, "Could not reach the API service."
             if isinstance(exc, Failure):

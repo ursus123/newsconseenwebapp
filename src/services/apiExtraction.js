@@ -148,6 +148,7 @@ export async function executeRequest(
           getToken,
           label,
           options.signal,
+          options.transport,
         ),
       options,
     );
@@ -159,6 +160,7 @@ export async function executeRequest(
     getToken,
     label,
     options.signal,
+    options.transport,
   );
 }
 async function singleRequest(
@@ -168,6 +170,7 @@ async function singleRequest(
   getToken,
   label,
   signal,
+  transport = fetch,
 ) {
   const method = (config.method || "GET").toUpperCase();
   const url = new URL(config.url);
@@ -204,7 +207,7 @@ async function singleRequest(
   const timeout = AbortSignal.timeout(30000);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = server
-    ? await fetch("/api/etl", {
+    ? await transport("/api/etl", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

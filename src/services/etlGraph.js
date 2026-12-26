@@ -4,7 +4,6 @@ export const stage = (kind) =>
     "web",
     "database",
     "warehouseInput",
-    "pythonInput",
     "connector",
     "table",
     "file",
@@ -12,6 +11,7 @@ export const stage = (kind) =>
   ].includes(kind)
     ? "source"
     : [
+          "pythonInput",
           "Python",
           "Visual",
           "SQL",
@@ -28,6 +28,12 @@ export const stage = (kind) =>
       ? "transform"
       : "destination";
 
+const exampleScript = 'output = pd.DataFrame([{"example": 1}])';
+export function connectedScript(data) {
+  return data.kind === "pythonInput" && data.script === exampleScript
+    ? "output = df.copy()"
+    : data.script;
+}
 export function step(kind, position, settings = {}) {
   const data = {
     kind,
@@ -45,7 +51,7 @@ export function step(kind, position, settings = {}) {
     join: "",
     script:
       kind === "pythonInput"
-        ? 'output = pd.DataFrame([{"example": 1}])'
+        ? exampleScript
         : kind === "SQL"
           ? "SELECT * FROM source"
           : "output = df.copy()",
@@ -125,33 +131,68 @@ export const draftKinds = [
   "alert",
   "export",
 ];
-export const multiInput = ["join", "union", "SQL", "Python"];
-export function canLink({ nodes, edges }, { source, target }) {
+export const isPython = (kind) => kind === "Python" || kind === "pythonInput";
+export const multiInput = ["join", "union", "SQL", "Python", "pythonInput"];
+export function inputName(index) {
+  return index === 0
+    ? "source"
+    : index === 1
+      ? "second"
+      : "input_" + (index + 1);
+}
+export function inputLimits(data) {
+  const k = data.kind;
+  if (isPython(k)) return [0, Infinity];
+  if (k === "api") return [0, 1];
+  if (stage(k) === "source") return [0, 0];
+  if (k === "join") return [data.right_table ? 1 : 2, 2];
+  if (k === "union") return [2, Infinity];
+  return [1, k === "SQL" ? Infinity : 1];
+}
+export function canLink(graph, link) {
+  return !linkError(graph, link);
+}
+function rawSource(node, edges) {
+  return (
+    stage(node.data.kind) === "source" ||
+    (isPython(node.data.kind) && !edges.some((e) => e.target === node.id))
+  );
+}
+export function linkError({ nodes, edges }, { source, target }) {
   const a = nodes.find((n) => n.id === source),
     b = nodes.find((n) => n.id === target);
+  if (!a || !b) return "Choose two steps.";
+  if (source === target) return "A step cannot connect to itself.";
+  if (stage(a.data.kind) === "destination")
+    return "Load steps cannot send data.";
+  const [, max] = inputLimits(b.data);
+  if (!max) return "This source has no input.";
+  if (b.data.kind === "raw" && !rawSource(a, edges))
+    return "Connect raw snapshots directly to an extract step.";
   if (
-    !a ||
-    !b ||
-    stage(a.data.kind) === "destination" ||
-    (stage(b.data.kind) === "source" && b.data.kind !== "api")
+    isPython(b.data.kind) &&
+    edges.some(
+      (e) =>
+        e.source === target &&
+        nodes.find((n) => n.id === e.target)?.data.kind === "raw",
+    )
   )
-    return false;
+    return "Replace the raw output with a warehouse before transforming data.";
   const inputs = edges.filter((e) => e.target === target);
-  if (
-    inputs.some((e) => e.source === source) ||
-    inputs.length >= (multiInput.includes(b.data.kind) ? 2 : 1)
-  )
-    return false;
+  if (inputs.some((e) => e.source === source))
+    return "These steps are already connected.";
+  if (inputs.length >= max)
+    return "All inputs are connected. Drag the existing endpoint to replace one.";
   const seen = new Set(),
     queue = [target];
   while (queue.length) {
     const id = queue.pop();
-    if (id === source) return false;
+    if (id === source) return "This connection would create a loop.";
     if (seen.has(id)) continue;
     seen.add(id);
     queue.push(...edges.filter((e) => e.source === id).map((e) => e.target));
   }
-  return true;
+  return "";
 }
 export function plan(graph, stop) {
   const { nodes, edges } = graph;
@@ -171,6 +212,8 @@ export function plan(graph, stop) {
         kind + " is a design-only step. Remove it or preview an earlier step.",
       );
     const incoming = edges.filter((e) => e.target === id).map((e) => e.source);
+    if (new Set(incoming).size !== incoming.length)
+      throw Error("Remove duplicate connections.");
     if (kind === "api" && incoming.length) {
       if (source !== "api" || incoming.length !== 1)
         throw Error("Configure the API and connect only one input.");
@@ -181,21 +224,22 @@ export function plan(graph, stop) {
       if (!source || incoming.length)
         throw Error("Choose a source for each input.");
     } else {
-      if (
-        !incoming.length ||
-        incoming.length > (multiInput.includes(kind) ? 2 : 1)
-      )
-        throw Error("Connect the input for " + kind + ".");
-      if (
-        (kind === "union" || (kind === "join" && !n.data.right_table)) &&
-        incoming.length !== 2
-      )
-        throw Error("Connect a second input for " + kind + ".");
+      const [min, max] = inputLimits(n.data);
+      if (incoming.length < min)
+        throw Error(
+          "Connect " +
+            (min === 2 ? "a second input" : "the input") +
+            " for " +
+            kind +
+            ".",
+        );
+      if (incoming.length > max)
+        throw Error("Too many inputs for " + kind + ".");
       for (const parent of incoming) {
         visit(parent);
         if (stage(byId.get(parent).data.kind) === "destination")
           throw Error("Outputs cannot feed other steps.");
-        if (kind === "raw" && stage(byId.get(parent).data.kind) !== "source")
+        if (kind === "raw" && !rawSource(byId.get(parent), edges))
           throw Error("Connect raw snapshots directly to a source.");
       }
     }

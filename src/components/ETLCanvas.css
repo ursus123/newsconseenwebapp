@@ -196,10 +196,51 @@
   white-space: nowrap;
 }
 .flow-card .react-flow__handle {
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
   background: #fff;
   border: 3px solid #198b7c;
+  cursor: crosshair;
+}
+.flow-card .react-flow__handle.available,
+.flow-card .react-flow__handle.valid {
+  background: #059669;
+  border-color: white;
+  box-shadow: 0 0 0 5px #05966940;
+}
+.flow-card .react-flow__handle.blocked {
+  background: #ffeeeb;
+  border-color: #cc473c;
+}
+.flow-card .react-flow__handle.blocked:is(:hover, .connectingto)::after {
+  content: attr(data-reason);
+  pointer-events: none;
+  position: absolute;
+  width: 198px;
+  padding: 8px;
+  border-radius: 7px;
+  color: white;
+  background: #85372e;
+  bottom: 52px;
+  left: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.flow-card .react-flow__handle:hover {
+  box-shadow: 0 0 0 6px #66889e33;
+}
+.flow-board .line-tools {
+  max-width: calc(100% - 24px);
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+  background: white;
+  border: 1px solid #dce3ea;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #10203014;
+}
+.flow-board .line-tools select {
+  max-width: 100%;
 }
 .flow-board .react-flow__controls-button {
   padding: 5px;
