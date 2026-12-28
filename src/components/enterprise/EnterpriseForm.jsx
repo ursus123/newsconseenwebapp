@@ -257,6 +257,8 @@ export default function EnterpriseForm({ open, onClose, onSubmit, onArchive, ini
     if (submitData.sub_type === "__custom") {
       submitData.sub_type = submitData.custom_sub_type || "";
     }
+    submitData.enterprise_subtype = submitData.enterprise_subtype ?? submitData.sub_type ?? "";
+    delete submitData.sub_type;
     delete submitData.custom_sub_type;
 
     // Save the enterprise
@@ -319,7 +321,7 @@ export default function EnterpriseForm({ open, onClose, onSubmit, onArchive, ini
             <Field label="Enterprise Type">
               <select
                 value={form.enterprise_type || ""}
-                onChange={e => { set("enterprise_type", e.target.value); set("sub_type", ""); }}
+                onChange={e => { set("enterprise_type", e.target.value); set("enterprise_subtype", ""); }}
                 className="w-full border border-slate-200 rounded-xl text-sm px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white"
               >
                 <option value="">Select enterprise type</option>
@@ -337,8 +339,8 @@ export default function EnterpriseForm({ open, onClose, onSubmit, onArchive, ini
                 fieldName="enterprise_subtype"
                 parentValue={form.enterprise_type}
                 companyId={currentUser?.company_id}
-                value={form.sub_type || ""}
-                onChange={(v) => set("sub_type", v)}
+                value={form.enterprise_subtype ?? form.sub_type ?? ""}
+                onChange={(v) => set("enterprise_subtype", v)}
                 placeholder="Select sub-type..."
               />
             </Field>

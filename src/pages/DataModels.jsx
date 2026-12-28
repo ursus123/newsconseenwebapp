@@ -1666,6 +1666,19 @@ const PG_LAYER_COLORS = {
 // ── API Catalogue — python_layer FastAPI endpoint groups ─────────────────────
 const API_CATALOGUE = [
   {
+    name: "Operational structure", prefix: "/tenant-context", color: "#4338ca", bg: "#eef2ff",
+    desc: "Canonical public.operational_units, operational_unit_memberships and operational_unit_relationships (migration 004). Migration 019 adds append-only public.operational_structure_events, administrator-only atomic writes, tenant reference checks and read policies. Tenant, enterprise and internal unit remain distinct.",
+    endpoints: [
+      { method: "GET", path: "/tenant-context/operational-structure", desc: "Bounded authorized units; administrator membership management and legacy enterprise review candidates." },
+      { method: "POST", path: "/tenant-context/operational-structure/units", desc: "Create a canonical unit with a transactional actor-attributed audit event." },
+      { method: "PATCH", path: "/tenant-context/operational-structure/units/{id}", desc: "Update name, type, parent or lifecycle; reject cross-tenant parents and cycles." },
+      { method: "POST", path: "/tenant-context/operational-structure/memberships", desc: "Assign a same-tenant account to an active unit without changing its organization-wide role." },
+      { method: "POST", path: "/tenant-context/operational-structure/memberships/{id}/end", desc: "End membership while retaining its historical identity." },
+      { method: "PATCH", path: "/tenant-context/entities/{entity}/{id}", desc: "Governed canonical update with tenant, existing and target unit ownership checks." },
+      { method: "POST", path: "/onboarding/workspace", desc: "Create organization identity using the explicitly selected canonical organization type; industry is a separate setup preference." },
+    ],
+  },
+  {
     name: "Core ETL", prefix: "/", color: "#2563eb", bg: "#eff6ff",
     desc: "ETL pipeline — triggers Supabase → raw.* → analytics.* synchronization",
     endpoints: [

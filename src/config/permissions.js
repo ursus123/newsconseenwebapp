@@ -28,6 +28,7 @@ export const ROLE_PERMISSIONS = {
       // Core entities
       "People",
       "Enterprises",
+      "OperationalUnits",
       "Products",
       "Services",
       "Addresses",

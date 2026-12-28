@@ -14,6 +14,7 @@
  */
 
 import { supabaseEntities } from "@/api/supabaseEntityClient";
+import { listTenantRecords, requireTenant } from "@/lib/tenantScope";
 import { createWithScope } from "@/components/shared/useDataQuery";
 import { RAILWAY_API_KEY, RAILWAY_URL, authHeaders } from "@/config/api";
 
@@ -339,64 +340,15 @@ export function syncQueryCache(queryClient, entityName, record, action = "create
 // ── List (replicates useEntityListFn) ─────────────────────────────
 
 export async function listRecords(entityName, currentUser, { sort = "-created_date" } = {}) {
-  const reg = _reg(entityName);
-  if (!currentUser) return [];
-
-  if (currentUser.role === "super_admin") {
-    return reg.entity().list(sort);
-  }
-
-  if (!currentUser.company_id) {
-    console.warn(`[dataService] User ${currentUser.email} has no company_id — returning empty.`);
-    return [];
-  }
-
-  return Promise.allSettled([
-    reg.entity().filter({ company_id: currentUser.company_id }, sort),
-    reg.entity().filter({ created_by: currentUser.email }, sort),
-  ]).then(async ([byCompanyResult, byCreatorResult]) => {
-    const byCompany = byCompanyResult.status === "fulfilled" ? byCompanyResult.value : [];
-    const byCreator = byCreatorResult.status === "fulfilled" ? byCreatorResult.value : [];
-
-    if (byCompanyResult.status === "rejected" && byCreatorResult.status === "rejected") {
-      try {
-        const all = await reg.entity().list(sort);
-        return all.filter((r) =>
-          r.company_id === currentUser.company_id || r.created_by === currentUser.email,
-        );
-      } catch (_) {
-        return [];
-      }
-    }
-
-    const seen = new Set();
-    const merged = [...byCompany, ...byCreator].filter((r) => {
-      if (seen.has(r.id)) return false;
-      seen.add(r.id);
-      return true;
-    });
-
-    // Silently repair records with missing company_id
-    byCreator
-      .filter((r) => r.company_id !== currentUser.company_id)
-      .forEach((r) => {
-        reg.entity().update(r.id, { company_id: currentUser.company_id }).catch(() => {});
-      });
-
-    return merged;
-  });
+  return listTenantRecords(_reg(entityName).entity(), currentUser, sort);
 }
 
-// ── Repair ─────────────────────────────────────────────────────────
-
+/** Legacy repair entry point cannot infer ownership from the creating user. */
 export async function repairRecordScope(entityName, record, currentUser) {
-  if (!record?.id || !currentUser?.company_id) return;
-  if (record.company_id === currentUser.company_id) return;
-  const reg = _reg(entityName);
-  await reg.entity().update(record.id, { company_id: currentUser.company_id }).catch(() => {});
+  if (record?.company_id !== requireTenant(currentUser)) {
+    throw new Error("Tenant reassignment requires an explicit reviewed migration.");
+  }
 }
-
-// ── Create ─────────────────────────────────────────────────────────
 
 /**
  * createRecord(entityName, data, currentUser, options?)
@@ -476,12 +428,18 @@ export async function updateRecord(entityName, id, data, currentUser, options = 
   const { queryClient, notifyTaxonomyChange, record } = options;
   const reg = _reg(entityName);
 
-  const payload = { ...data, created_by: currentUser?.email };
-  if (currentUser?.role !== "super_admin" && currentUser?.company_id) {
-    payload.company_id = currentUser.company_id;
+  const companyIdForWrite = requireTenant(currentUser);
+  const response = await fetch(`${RAILWAY_URL}/tenant-context/entities/${encodeURIComponent(entityName)}/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: await authHeaders(),
+    body: JSON.stringify({ ...data, company_id: companyIdForWrite }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = body.detail;
+    throw new Error(typeof detail === "string" ? detail : detail?.message || "The record could not be updated.");
   }
-
-  const updated = await reg.entity().update(id, payload);
+  const updated = body.record;
 
   const companyId = currentUser?.company_id;
   const auditRecord = record || updated || { id, ...data };

@@ -2,6 +2,7 @@ import hashlib
 import threading
 import time
 import weakref
+from datetime import datetime, timezone
 from dataclasses import replace
 from contextlib import contextmanager
 from typing import Optional
@@ -124,16 +125,27 @@ class SupabaseTenantContextRepository(TenantContextRepository):
             try:
                 memberships = supabase_source.list_records(
                     "operational_unit_membership", company_id=requested_tenant_id,
-                    fields=("id", "company_id", "operational_unit_id", "user_id", "membership_role", "permissions", "status", "valid_to"),
+                    fields=("id", "company_id", "operational_unit_id", "user_id", "membership_role", "permissions", "status", "valid_from", "valid_to"),
                     filters={"user_id": user_id, "status": "active"}, limit=500,
                 )
             except Exception:
                 # Organization-wide access does not depend on the optional unit
                 # tables. A requested unit still fails closed below.
                 memberships = []
+        now = datetime.now(timezone.utc)
+        def valid_membership(row):
+            try:
+                start = datetime.fromisoformat(str(row["valid_from"]).replace("Z", "+00:00")) if row.get("valid_from") else None
+                end = datetime.fromisoformat(str(row["valid_to"]).replace("Z", "+00:00")) if row.get("valid_to") else None
+                return (start is None or start <= now) and (end is None or end > now)
+            except (ValueError, TypeError):
+                return False
+        memberships = [row for row in memberships if valid_membership(row)]
         allowed_units = tuple(sorted({str(row.get("operational_unit_id")) for row in memberships if row.get("operational_unit_id")}))
         managed_units = tuple(sorted({str(row.get("operational_unit_id")) for row in memberships if row.get("operational_unit_id") and row.get("membership_role") in {"lead", "manager", "administrator"}}))
-        membership_permissions = tuple(sorted({str(permission) for row in memberships for permission in (row.get("permissions") or []) if isinstance(permission, str)}))
+        membership_permissions = tuple(sorted({str(permission) for row in memberships
+            if operational_unit_id and str(row.get("operational_unit_id")) == str(operational_unit_id)
+            for permission in (row.get("permissions") or []) if isinstance(permission, str)}))
         scope_authorized = not operational_unit_id
         if operational_unit_id:
             if role not in {"admin", "super_admin"} and str(operational_unit_id) not in allowed_units:
@@ -223,6 +235,10 @@ class SupabaseTenantContextRepository(TenantContextRepository):
     def create_entity(self, context: TenantContext, entity: str, payload: dict) -> TenantRepositoryResult:
         canonical, definition = definition_for(entity)
         self._require_permission(context, definition.write_permission)
+        from .structure_contract import validate_enterprise, validate_record_unit
+        if canonical == "enterprise":
+            validate_enterprise(payload)
+        validate_record_unit(context, definition, payload, supabase_source)
         supplied = (payload or {}).get(definition.tenant_column)
         if supplied is not None and str(supplied) != context.tenant_id:
             raise HTTPException(status_code=403, detail={
@@ -301,6 +317,14 @@ class SupabaseTenantContextRepository(TenantContextRepository):
     def update_entity(self, context: TenantContext, entity: str, record_id: str, payload: dict) -> TenantRepositoryResult:
         canonical, definition = definition_for(entity)
         self._require_permission(context, definition.write_permission)
+        from .structure_contract import validate_enterprise, validate_record_unit
+        existing = self.get_entity(context, canonical, record_id).data
+        if not existing:
+            raise HTTPException(status_code=404, detail="Record not found in the verified tenant")
+        validate_record_unit(context, definition, existing, supabase_source)
+        validate_record_unit(context, definition, payload, supabase_source)
+        if canonical == "enterprise":
+            validate_enterprise(payload, existing)
         governed_payload = dict(payload or {})
         governed_payload.pop(definition.tenant_column, None)
         started = time.monotonic()
@@ -315,6 +339,7 @@ class SupabaseTenantContextRepository(TenantContextRepository):
             })
         from .snapshot_cache import invalidate_tenant
         invalidate_tenant(context.tenant_id)
+        _invalidate_context_cache(context.tenant_id)
         try:
             from company_graph.cache import invalidate as invalidate_graph
             invalidate_graph(context.tenant_id)

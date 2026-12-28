@@ -1,5 +1,6 @@
 import React from "react";
 import { getTermsFromEnterpriseType } from "@/config/enterpriseTerminology";
+import { getSystemEnterpriseTypes } from "@/hooks/useMasterDataOptions";
 
 const COUNTRIES = [
   "United States", "United Kingdom", "Canada", "Australia", "Germany",
@@ -41,6 +42,16 @@ export default function StepWorkspace({ data, onChange, errors }) {
           {...field("org_name")}
         />
         {errors.org_name && <p className="text-xs text-red-500 mt-1">{errors.org_name}</p>}
+      </div>
+
+      <div>
+        <label htmlFor="onboarding-organization-type" className="block text-xs font-semibold text-slate-600 mb-1.5">Organization type *</label>
+        <select id="onboarding-organization-type" className={inputCls("enterprise_type")} {...field("enterprise_type")}>
+          <option value="">Choose organization type</option>
+          {getSystemEnterpriseTypes().map(value => <option key={value} value={value}>{value}</option>)}
+        </select>
+        <p className="mt-1 text-xs text-slate-500">Choose the organization’s actual type. Your industry does not determine whether it is commercial, nonprofit or government.</p>
+        {errors.enterprise_type && <p className="mt-1 text-xs text-red-500">{errors.enterprise_type}</p>}
       </div>
 
       <div>

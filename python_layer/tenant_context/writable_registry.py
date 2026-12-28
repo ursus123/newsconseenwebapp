@@ -35,6 +35,12 @@ EXTENDED_WRITABLE_FIELDS = {
 
 WRITABLE_FIELDS = {**CORE_WRITABLE_FIELDS, **EXTENDED_WRITABLE_FIELDS}
 
+# Unit ownership is independent of customer/supplier/enterprise references.
+from .entity_registry import ENTITY_REGISTRY
+for _entity, _definition in ENTITY_REGISTRY.items():
+    if _entity in WRITABLE_FIELDS and _definition.operational_unit_field:
+        WRITABLE_FIELDS[_entity].add(_definition.operational_unit_field)
+
 REQUIRED_FIELDS = {
     "person": ("first_name", "last_name"), "enterprise": ("enterprise_name",),
     "product": ("product_name",), "task": ("title",), "relationship": ("relationship_type",),
@@ -59,3 +65,10 @@ def sanitize_create_payload(entity: str, payload: dict, actor_id: str) -> dict:
     if missing:
         raise ValueError("Missing required fields: " + ", ".join(missing))
     return clean
+
+
+def sanitize_update_payload(entity: str, payload: dict) -> dict:
+    if entity not in WRITABLE_FIELDS:
+        raise ValueError(f"Entity '{entity}' is not enabled for governed writes")
+    return {key: value for key, value in payload.items()
+            if key in WRITABLE_FIELDS[entity] and key not in {"company_id", "created_by"}}

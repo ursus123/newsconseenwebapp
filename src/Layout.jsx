@@ -95,6 +95,7 @@ const NAV_CONFIG = {
       section: "Views",
       items: [
         { name: "Enterprises",   icon: Building2 },
+        { name: "OperationalUnits", label: "Operational units", icon: GitBranch },
         { name: "People",        icon: Users },
         { name: "Products",      icon: Package },
         { name: "Services",      icon: Wrench },
@@ -176,6 +177,7 @@ const NAV_CONFIG = {
       section: "Views",
       items: [
         { name: "Enterprises",   icon: Building2 },
+        { name: "OperationalUnits", label: "Operational units", icon: GitBranch },
         { name: "People",        icon: Users },
         { name: "Products",      icon: Package },
         { name: "Services",      icon: Wrench },
@@ -259,6 +261,7 @@ const NAV_CONFIG = {
       section: "Views",
       items: [
         { name: "Enterprises", icon: Building2 },
+        { name: "OperationalUnits", label: "Operational units", icon: GitBranch },
         { name: "People",      icon: Users },
         { name: "Products",    icon: Package },
       ],

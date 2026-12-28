@@ -243,113 +243,30 @@ const { data } = useQuery({ queryFn: () => fetchSummary("/people-summary", compa
 
 ---
 
-## PostgreSQL role — clean data export, not primary source
+## Canonical data, projections, and fallback authority
 
-PostgreSQL (Layer 2) is NOT the authoritative data store. Supabase (Layer 1) is.
+Supabase `public.*` owns canonical operational and governance records. Separate
+PostgreSQL `raw.*` and `analytics.*` zones provide derived intelligence, historical
+analysis, acceleration and clean exports. Python is also a governed canonical
+API gateway; its authorized actions may write back to Supabase repositories.
 
-PostgreSQL serves two purposes:
-1. **Analytics acceleration** — pre-aggregated tables for fast stat cards, charts, copilot queries
-2. **Clean data export** — a structured, clean mirror of Supabase data that operators can connect to
-   external tools (BI tools, Excel, custom databases) without touching Supabase directly
+Fallback is capability-specific. Ordinary operational reads may use the existing
+Supabase client only where RLS enforces the same tenant, role, scope and fields.
+Analytics may fall back from derived tables to governed canonical reads, with
+freshness and source diagnostics. Never invent a prediction from a record count.
+Graph, Intelligence Inbox, unit administration, official exports and consequential
+mutations require their authorized backend. Backend failure must remain visible;
+there is no browser fallback that bypasses policy. Empty, unavailable, unauthorized,
+partial and stale are different states.
 
-**Supabase is always the fallback. Every single feature must show complete data even when python_layer
-is unreachable, cold-starting, or has empty tables.**
-
-### How the data actually flows
-
-```
-User enters data → Supabase stores it (Layer 1)
-                        │
-                        ▼
-python_layer GET /people-summary
-  → calls extract_people() → fetches from Supabase live
-  → returns JSON to frontend
-  (does NOT read PostgreSQL on GET requests)
-
-python_layer POST /load/people-summary
-  → ETL: extract + transform + write to PostgreSQL analytics.*
-  (only writes to PostgreSQL — this is for export + acceleration)
-
-Frontend
-  → tries python_layer first
-  → if unreachable or empty → falls back to Supabase entity queries directly
-  → user ALWAYS sees their data
-```
-
-This means: **if ETL has not run (analytics tables are empty), every feature must still work**
-by falling back to Supabase live data.
-
-### Three-tier fallback chain (applies to ALL features)
-
-```
-Tier 1 — analytics.*          PostgreSQL analytics tables (fast, aggregated)
-           ↓ if empty or unavailable
-Tier 2 — raw.*                PostgreSQL raw tables (full records, still fast)
-           ↓ if empty or unavailable
-Tier 3 — Supabase entity query  Direct Supabase entity query (always available)
-```
-
-This applies to:
-- Dashboard stat cards
-- Query Builder SQL
-- Reports & Charts
-- Market Intelligence ML models
-- Copilot tool queries
-- All python_layer GET endpoints
-
-### python_layer fallback pattern (server-side)
-```python
-def _load_analytics(table, company_id=None):
-    engine = get_engine_safe()
-    if engine:
-        try:
-            df = pd.read_sql(f"SELECT * FROM analytics.{table}", engine)
-            if not df.empty:
-                return filter_by_company(df, company_id)
-        except Exception:
-            pass
-    return _load_raw(table, company_id)
-
-def _load_raw(table, company_id=None):
-    engine = get_engine_safe()
-    if engine:
-        try:
-            df = pd.read_sql(f"SELECT * FROM raw.{table}", engine)
-            if not df.empty:
-                return filter_by_company(df, company_id)
-        except Exception:
-            pass
-    return _fetch_from_supabase(table, company_id)
-
-def _fetch_from_supabase(table, company_id=None):
-    # Query Supabase via the REST API as the ultimate fallback
-    from config.settings import settings
-    url = f"{settings.supabase_url}/rest/v1/{table}"
-    headers = {"apikey": settings.supabase_service_role_key,
-               "Authorization": f"Bearer {settings.supabase_service_role_key}"}
-    params = {"select": "*"}
-    if company_id:
-        params["company_id"] = f"eq.{company_id}"
-    r = httpx.get(url, headers=headers, params=params)
-    return pd.DataFrame(r.json()) if r.is_success else pd.DataFrame()
-```
-
-### Frontend fallback pattern
-```javascript
-// Always try python_layer first; fall back to Supabase entity query if 404/empty
-async function fetchWithFallback(endpoint, entityFn, companyId) {
-  try {
-    const res = await fetch(`${RAILWAY_URL}${endpoint}?company_id=${companyId}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) ? data.length > 0 : Object.keys(data).length > 0)
-        return data;
-    }
-  } catch (_) {}
-  // Fallback to Supabase live
-  return entityFn();
-}
-```
+A tenant is an isolation boundary, an enterprise is an organization/counterparty,
+and an operational unit is an internal bounded operation. Internal departments,
+branches, warehouses, pharmacies, teams and projects use `operational_units`.
+`enterprise_id` remains a business relationship; `operational_unit_id` is record
+ownership/scope. Hierarchy alone grants no access. Existing enterprise rows with
+internal tiers require explicit review, not automatic conversion or reassignment.
+See `docs/OPERATIONAL_STRUCTURE_ADOPTION.md` for the implementation and migration
+boundary. Current contracts take precedence over historical roadmap examples.
 
 ---
 
@@ -463,15 +380,15 @@ availability_status (enum):
 ```
 
 ### Enterprise
-Any organisation, location, or operational unit.
+An organization or counterparty. Internal operating structure uses OperationalUnit.
 
 ```
 enterprise_type (enum):
   commercial | nonprofit | government | household | cooperative | trust
 
 enterprise_tier (enum):
-  headquarters | regional_office | branch | subsidiary |
-  franchise | department | unit | project
+  headquarters | subsidiary | franchise
+  Legacy internal tiers remain readable for reviewed migration only.
 
 enterprise_subtype: operator-defined via MasterDataOption
 
@@ -899,7 +816,7 @@ const { data } = useQuery({ queryFn: () => fetch(`${RAILWAY_URL}/open-data/excha
 - Hardcode person_type values like "employee", "student", "vendor"
 - Query Supabase entities directly for analytics stat card values when python_layer is available
 - Show 0 or empty on any stat card, chart, or ML feature if Supabase entities have data
-- Build any data-reading feature without a Supabase entity fallback
+- Bypass governed backend policy with a browser fallback
 - Create a new entity when any of the 15 canonical entities covers the use case
 - Create a new entity solely because the label is different — use MasterDataOption subtypes instead
 - Change entity schema when only the import config needs updating
@@ -938,7 +855,7 @@ answers about Newsconseen's own features — the most visible form of product re
 - Use staleTime:0 + refetchOnMount:always on list pages
 - Add entityFetchFn to every BulkImportDialog
 - Make new settings.py fields Optional[str] = None
-- Implement three-tier fallback (analytics → raw → Supabase live) in every data-reading feature
+- Use capability-specific fallback with equivalent authorization; governed surfaces fail closed
 - Use PostgreSQL for analytics acceleration and clean data export — never as the sole data source
 - Keep DataModels.jsx and ObjectExplorer.jsx as accurate technical/imagery references (see rule below)
 - Declare `backend` + `ontologyObjects` for every app added to APP_REGISTRY (see Applications rule below)
@@ -956,7 +873,7 @@ external API, or bespoke backend:
 | Backend | Layer | When to use | Data path |
 |---------|-------|-------------|-----------|
 | `ontology` | Layer 1 — Supabase entities | Write-heavy apps: forms, intake, data entry, mutations | Reads/writes via ncClient proxy (Supabase) with company_id stamped on every record |
-| `datamart` | Layer 2 — python_layer | Read-heavy apps: dashboards, reports, analytics views | Reads python_layer endpoints with three-tier fallback (analytics → raw → Supabase live) |
+| `datamart` | Layer 2 — python_layer | Read-heavy apps: dashboards, reports, analytics views | Reads governed Python endpoints with capability-specific fallback |
 
 **Rules:**
 - Every entry in APP_REGISTRY must declare `backend: "ontology"` or `backend: "datamart"`
@@ -966,8 +883,7 @@ external API, or bespoke backend:
   Document, Schedule, Signal, Channel, Territory, Animal, Plot, Observation.
 - Ontology-backed apps must always stamp `company_id: currentUser?.company_id` on every
   created or updated record — never allow tenant bleed
-- Datamart-backed apps must implement three-tier fallback (analytics → raw → Supabase live)
-  and never show empty if Supabase has data
+- Datamart-backed apps preserve source diagnostics; canonical fallback must retain equivalent policy
 - Applications must never hardcode industry-specific labels — use MasterDataOption /
   TaxonomySelect for any field that varies by operator (person_subtype, task_type, etc.)
 - Streamlit-generated apps are datamart-backed only — they read from python_layer and
@@ -977,7 +893,7 @@ external API, or bespoke backend:
 **When adding a new app:**
 1. Add to APP_REGISTRY with `backend` field and `ontologyObjects` array
 2. If ontology-backed: implement company_id scoping and ETL trigger after mutations
-3. If datamart-backed: implement three-tier fallback
+3. If datamart-backed: declare its authorized fallback and unavailable states
 
 ### Datamart DDL — pre-create all tables AND evolve columns at startup (RULE)
 
@@ -1149,7 +1065,7 @@ Phase 11 Spatial Engine   ✅ Map Explorer → Spatial Intelligence: /postgis/sp
 
 ---
 
-## Current state (as of 2026-04-15)
+## Historical implementation inventory (2026-04-15; not current deployment evidence)
 
 All Phases 1–8, Enrichment Phases A–E, Production Infra, Onboarding flow, BI Export, Multi-tenant Admin UI, and Security hardening are implemented and deployed.
 
@@ -1359,3 +1275,21 @@ reads or direct table subscriptions. Cache only by the authorization fingerprint
 (tenant + user + role + effective permissions + scope + unit memberships).
 Backend projections determine permitted actions; frontend controls may reflect
 those decisions but are never the policy authority.
+
+## Operational structure adoption (2026-10-21)
+
+`operational-structure.v1` is served by `/tenant-context/operational-structure`.
+Organization administrators manage units and account memberships through a
+service-only transactional RPC. Migration 019 records canonical audit events and
+restricts direct browser writes. Membership must be tenant-safe, active and within
+its temporal validity; membership permissions do not become organization-wide
+permissions. Shared list helpers never infer ownership from creator email or
+silently repair tenant IDs. Canonical updates through dataService cross the
+verified repository boundary. Existing unit ownership and target ownership are
+checked independently of enterprise references.
+
+Web and desktop expose Operational units. This is a foundation adoption, not a
+claim that every legacy page is compliant. Record-ownership pickers, worker/mobile
+acceptance, legacy conversion and remaining direct SDK paths are tracked in
+`docs/OPERATIONAL_STRUCTURE_ADOPTION.md`. Migration application and live role
+acceptance are separate from passing local tests.

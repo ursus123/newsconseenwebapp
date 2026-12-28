@@ -22,7 +22,6 @@ import BulkActionBar from "../components/shared/BulkActionBar";
 import { BarChart2, X } from "lucide-react";
 import EnterprisesAnalytics from "@/components/enterprise/EnterprisesAnalytics";
 import { useToast } from "@/components/ui/use-toast";
-import SubEnterprisesPanel from "@/components/enterprise/SubEnterprisesPanel";
 import EnterpriseCard from "@/components/enterprise/EnterpriseCard";
 import { useTerminology } from "@/hooks/useTerminology";
 import { getTypeConfig, typeColor, typeLabel, typeIcon } from "@/components/enterprise/typeConfig";
@@ -259,14 +258,13 @@ export default function Enterprises() {
     ? { icon: Globe,  iconClass: "bg-purple-50 text-purple-600", label: "Countries",       value: countryCount }
     : { icon: Globe,  iconClass: "bg-purple-50 text-purple-600", label: "Enterprise Types", value: uniqueTypes };
 
-  const rootEnterprise = enterprises.find(e => e.id === companyId);
 
   return (
     <div className="space-y-5">
       {/* Header */}
       <PageHeader
         title="Enterprises"
-        subtitle={`Manage your ${t("enterprise_child") || "enterprises"} and operational units`}
+        subtitle="Manage organizations, customers, suppliers and distinct subsidiaries"
         onAdd={perms.can_create ? () => { setEditing(null); setFormOpen(true); } : undefined}
         addLabel="New Enterprise"
       >
@@ -295,18 +293,10 @@ export default function Enterprises() {
         <StatCard {...stat4} />
       </div>
 
-      {/* Hierarchy panel */}
-      {rootEnterprise && (
-        <SubEnterprisesPanel
-          enterprise={rootEnterprise}
-          allEnterprises={enterprises}
-          currentUser={currentUser}
-          onAddChild={perms.can_create ? () => {
-            setEditing({ parent_enterprise_id: companyId, company_id: companyId });
-            setFormOpen(true);
-          } : undefined}
-        />
-      )}
+      <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-sm text-slate-700">
+        Internal branches, departments and teams belong in <a className="font-semibold text-indigo-700 underline" href="/OperationalUnits">Operational units</a>.
+        Existing enterprise records are preserved for explicit review; their hierarchy does not grant unit permissions.
+      </div>
 
       <BulkActionBar selectedIds={selectedIds} onClear={() => setSelectedIds([])} onDeleteSelected={perms.can_delete ? handleBulkDelete : undefined} canDelete={perms.can_delete} />
 
