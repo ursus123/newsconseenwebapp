@@ -1,3 +1,4 @@
+import { useWorkspace } from "@/workspace/WorkspaceCore";
 import { reparse, saveOriginal } from "@/services/apiFiles";
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -39,10 +40,13 @@ import {
 } from "@/services/apiMapping";
 import "./ApiStudio.css";
 
-const draftKey = "newsconseen.api.drafts.";
+const draftKey = (company) => {
+  if (!NotebookStore.scope) throw Error("Sign in to save a draft.");
+  return NotebookStore.scope + "/api-drafts/" + company;
+};
 export function drafts(company) {
   try {
-    return JSON.parse(localStorage.getItem(draftKey + company) || "[]");
+    return JSON.parse(localStorage.getItem(draftKey(company)) || "[]");
   } catch {
     return [];
   }
@@ -221,10 +225,11 @@ export default function ApiStudio({
   close,
   apply,
 }) {
+  const workspace = useWorkspace();
   const modal = useRef(null);
   const [full, expand] = useState(false);
   const [tab, view] = useState(existing ? "Table" : "JSON explorer");
-  const [requestTab, section] = useState("Parameters");
+  const [requestTab, section] = useState(draft?.requestTab || "Parameters");
   const [form, setForm] = useState(() => draft?.form || initial(data));
   const [sample, setSample] = useState(upstream?.rows);
   const [mode, setMode] = useState(
@@ -244,11 +249,14 @@ export default function ApiStudio({
   const [note, notify] = useState("");
   const [query, search] = useState("");
   const [path, setPath] = useState(
-    data.apiMapping?.path ||
+    draft?.path ||
+      data.apiMapping?.path ||
       existing?.recordsPath ||
       defaultPath(existing?.data),
   );
-  const [selection, select] = useState(data.apiMapping?.columns || null);
+  const [selection, select] = useState(
+    draft?.selection || data.apiMapping?.columns || null,
+  );
   const [collapsed, collapse] = useState(Boolean(existing));
   const current = connectionList(NotebookStore.getAll()).find(
     (c) => data.notebookId === c.notebookId && data.cellId === c.cellId,
@@ -508,6 +516,82 @@ export default function ApiStudio({
       activeTest.current = null;
     }
   }
+  // Auto-recovery is restricted to public GET forms without request secrets.
+  React.useEffect(() => {
+    if (
+      !workspace?.prefs.restore ||
+      !editable ||
+      !form.name.trim() ||
+      form.method !== "GET" ||
+      form.credentialId ||
+      form.headers?.length ||
+      form.params?.length ||
+      (form.body?.trim() && form.body.trim() !== "{}") ||
+      (JSON.stringify(form) === original && !selection)
+    )
+      return;
+    try {
+      const url = new URL(form.url);
+      if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        privateSettings({ url: form.url, publicRequest: true })
+      )
+        return;
+    } catch {
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        const list = drafts(company).filter((d) => d.id !== draftId);
+        const { name, url, method, execution, responseFormat } = form;
+        const safe = {
+          name,
+          url,
+          method,
+          execution,
+          responseFormat,
+          fileOptions: options,
+          params: [],
+          headers: [],
+          body: "{}",
+        };
+        localStorage.setItem(
+          draftKey(company),
+          JSON.stringify([
+            {
+              id: draftId,
+              form: safe,
+              inputMode: mode,
+              path,
+              selection,
+              requestTab,
+            },
+            ...list,
+          ]),
+        );
+        notify("Public GET draft saved on this device.");
+      } catch {
+        notify("Draft recovery unavailable on this device.");
+      }
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [
+    workspace?.prefs.restore,
+    editable,
+    form,
+    mode,
+    options,
+    path,
+    selection,
+    requestTab,
+    company,
+    draftId,
+    original,
+  ]);
   function saveDraft() {
     try {
       if (!form.name.trim()) throw Error("Name this draft first.");
@@ -525,8 +609,11 @@ export default function ApiStudio({
         );
       const list = drafts(company).filter((d) => d.id !== draftId);
       localStorage.setItem(
-        draftKey + company,
-        JSON.stringify([{ id: draftId, form, inputMode: mode }, ...list]),
+        draftKey(company),
+        JSON.stringify([
+          { id: draftId, form, inputMode: mode, path, selection, requestTab },
+          ...list,
+        ]),
       );
       fail("");
       notify("Draft saved on this device.");
@@ -571,7 +658,7 @@ export default function ApiStudio({
       }
       if (editable)
         localStorage.setItem(
-          draftKey + company,
+          draftKey(company),
           JSON.stringify(drafts(company).filter((d) => d.id !== draftId)),
         );
       apply(update, result, output);

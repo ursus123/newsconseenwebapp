@@ -1,3 +1,6 @@
+import IdjwiDockedPanel from "@/components/layout/IdjwiDockedPanel";
+import QuickAddButton from "@/components/layout/QuickAddButton";
+import {WorkspaceRoot} from "@/workspace/WorkspaceCore";
 import React, { useEffect } from 'react';
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -131,7 +134,7 @@ const AuthenticatedApp = () => {
 
   // Render the main app
   return (
-    <Routes>
+    <WorkspaceRoot user={user}><Routes>
       {/* Onboarding is now a public route */}
 
       <Route path="/app" element={
@@ -182,11 +185,11 @@ const AuthenticatedApp = () => {
       <Route path="/Desktop" element={<Desktop />} />
       <Route path="/DesktopSettings" element={<DesktopSettings />} />
       {/* Mobile PWA Shell — NO layout wrapper, standalone field agent app */}
-      <Route path="/Mobile" element={<Mobile />} />
+      <Route path="/Mobile" element={<><Mobile /><IdjwiDockedPanel currentUser={user}/><QuickAddButton currentUser={user}/></>} />
       <Route path="/files" element={<LayoutWrapper currentPageName="File Manager"><FileManager /></LayoutWrapper>} />
 
       <Route path="*" element={<PageNotFound />} />
-    </Routes>
+    </Routes></WorkspaceRoot>
   );
 };
 

@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -60,11 +61,11 @@ export default function PurchaseOrder() {
 
   const isAdmin = currentUser?.role === "admin" || currentUser?.role === "super_admin";
 
-  const [tab,      setTab]      = useState("new");
-  const [supplier, setSupplier] = useState("");
-  const [delivDate,setDelivDate]= useState("");
-  const [notes,    setNotes]    = useState("");
-  const [lines,    setLines]    = useState([emptyLine()]);
+  const [tab,      setTab]      = useWorkspaceState("PurchaseOrder.tab","new");
+  const [supplier, setSupplier] = useWorkspaceState("PurchaseOrder.supplier","");
+  const [delivDate,setDelivDate]= useWorkspaceState("PurchaseOrder.delivDate","");
+  const [notes,    setNotes]    = useWorkspaceState("PurchaseOrder.notes","");
+  const [lines,    setLines]    = useWorkspaceState("PurchaseOrder.lines",[emptyLine()]);
   const [saving,   setSaving]   = useState(false);
   const [toast,    setToast]    = useState(null);
 

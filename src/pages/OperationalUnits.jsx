@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,8 +13,8 @@ const label = value => value.replaceAll("_", " ");
 export default function OperationalUnits() {
   const { user } = useAuth();
   const qc = useQueryClient();
-  const [editing, setEditing] = useState(null);
-  const [unit, setUnit] = useState(emptyUnit);
+  const [editing, setEditing] = useWorkspaceState("OperationalUnits.editing", null);
+  const [unit, setUnit] = useWorkspaceState("OperationalUnits.unit", emptyUnit);
   const [membership, setMembership] = useState({ operational_unit_id: "", user_id: "", membership_role: "member" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery } from "@tanstack/react-query";
@@ -35,7 +36,7 @@ export default function Attendance() {
 
   const [open, setOpen] = useState(false);
   const [filterDate, setFilterDate] = useState(new Date().toISOString().split("T")[0]);
-  const [filterPerson, setFilterPerson] = useState("");
+  const [filterPerson, setFilterPerson] = useWorkspaceState("Attendance.filterPerson", "");
   const [filterType, setFilterType] = useState("");
   const [formData, setFormData] = useState({});
   const [saving, setSaving] = useState(false);

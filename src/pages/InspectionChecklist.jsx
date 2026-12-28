@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -62,12 +63,12 @@ export default function InspectionChecklist() {
     staleTime: 60_000,
   });
 
-  const [tab,       setTab]       = useState("checklist");
-  const [type,      setType]      = useState("Daily");
-  const [location,  setLocation]  = useState("");
-  const [date,      setDate]      = useState(today());
-  const [items,     setItems]     = useState(DEFAULT_ITEMS.map(label => ({ label, state: "pass" })));
-  const [newItem,   setNewItem]   = useState("");
+  const [tab,       setTab]       = useWorkspaceState("InspectionChecklist.tab","checklist");
+  const [type,      setType]      = useWorkspaceState("InspectionChecklist.type","Daily");
+  const [location,  setLocation]  = useWorkspaceState("InspectionChecklist.location","");
+  const [date,      setDate]      = useWorkspaceState("InspectionChecklist.date",today());
+  const [items,     setItems]     = useWorkspaceState("InspectionChecklist.items",DEFAULT_ITEMS.map(label => ({ label, state: "pass" })));
+  const [newItem,   setNewItem]   = useWorkspaceState("InspectionChecklist.newItem","");
   const [saving,    setSaving]    = useState(false);
   const [toast,     setToast]     = useState(null);
 

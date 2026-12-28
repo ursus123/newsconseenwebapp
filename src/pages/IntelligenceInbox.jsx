@@ -1,3 +1,4 @@
+import {useWorkspaceState,usePageContext} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
@@ -587,7 +588,8 @@ function SummaryStrip({ summary }) {
 // ── Main page ──────────────────────────────────────────────────────
 
 export default function IntelligenceInbox() {
-  const [activeTab, setActiveTab] = useState("new");
+  const [activeTab, setActiveTab] = useWorkspaceState("IntelligenceInbox.activeTab","new");
+  usePageContext({tab:activeTab,guide:"Review the warning and supporting evidence before taking action."});
   const [recDialogOpen, setRecDialogOpen] = useState(false);
   const [recInsight, setRecInsight] = useState(null);
   const qc = useQueryClient();

@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { supabase } from "@/api/supabaseEntityClient";
@@ -442,9 +443,9 @@ export default function UserManagement() {
   });
   const [savedMsg, setSavedMsg] = useState(null);
   const [savingEmail, setSavingEmail] = useState(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useWorkspaceState("UserManagement.search", "");
   const [filterRole, setFilterRole] = useState("all");
-  const [filterStatus, setFilterStatus] = useState("all");
+  const [filterStatus, setFilterStatus] = useWorkspaceState("UserManagement.filterStatus", "all", true);
   const qc = useQueryClient();
 
   const isAdmin = currentUser?.role === "admin" || currentUser?.role === "super_admin";

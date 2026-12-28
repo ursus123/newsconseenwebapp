@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -257,7 +258,7 @@ async function extractDataFromFile(file) {
 // ── Main component ───────────────────────────────────────────────────────────
 export default function AddClient() {
   const qc = useQueryClient();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useWorkspaceState("AddClient.step", 0);
   const { data: currentUser = null } = useQuery({
     queryKey: ["currentUser"],
     queryFn: () => ncClient.auth.me(),
@@ -266,30 +267,30 @@ export default function AddClient() {
   });
 
   // Step 0
-  const [clientType, setClientType] = useState(null); // "individual" | "business" | "both"
+  const [clientType, setClientType] = useWorkspaceState("AddClient.clientType", null); // "individual" | "business" | "both"
   const [uploadLoading, setUploadLoading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
 
   // Step 1 — Person
-  const [personData, setPersonData] = useState({ first_name: "", last_name: "", email: "", phone: "", person_type: "client", primary_role: "" });
-  const [selectedPerson, setSelectedPerson] = useState(null);
-  const [createPerson, setCreatePerson] = useState(true);
+  const [personData, setPersonData] = useWorkspaceState("AddClient.personData", { first_name: "", last_name: "", email: "", phone: "", person_type: "client", primary_role: "" });
+  const [selectedPerson, setSelectedPerson] = useWorkspaceState("AddClient.selectedPerson", null);
+  const [createPerson, setCreatePerson] = useWorkspaceState("AddClient.createPerson", true);
 
   // Step 1 — Enterprise
-  const [enterpriseData, setEnterpriseData] = useState({ enterprise_name: "", enterprise_type: "other", relationshipRole: "Client" });
-  const [selectedEnterprise, setSelectedEnterprise] = useState(null);
-  const [createEnterprise, setCreateEnterprise] = useState(true);
+  const [enterpriseData, setEnterpriseData] = useWorkspaceState("AddClient.enterpriseData", { enterprise_name: "", enterprise_type: "other", relationshipRole: "Client" });
+  const [selectedEnterprise, setSelectedEnterprise] = useWorkspaceState("AddClient.selectedEnterprise", null);
+  const [createEnterprise, setCreateEnterprise] = useWorkspaceState("AddClient.createEnterprise", true);
 
   // Step 2 — Address
-  const [addressData, setAddressData] = useState({ label: "Billing", address_line1: "", city: "", state_region: "", country: "", postal_code: "" });
-  const [selectedAddress, setSelectedAddress] = useState(null);
-  const [skipAddress, setSkipAddress] = useState(false);
+  const [addressData, setAddressData] = useWorkspaceState("AddClient.addressData", { label: "Billing", address_line1: "", city: "", state_region: "", country: "", postal_code: "" });
+  const [selectedAddress, setSelectedAddress] = useWorkspaceState("AddClient.selectedAddress", null);
+  const [skipAddress, setSkipAddress] = useWorkspaceState("AddClient.skipAddress", false);
 
   // Step 3 — Relationships: auto-generated from context
-  const [relationships, setRelationships] = useState([]);
+  const [relationships, setRelationships] = useWorkspaceState("AddClient.relationships", []);
   const [toast, setToast] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useWorkspaceState("AddClient.done", false);
 
   const { data: people = [] } = useQuery({ queryKey: ["people", currentUser?.company_id], queryFn: () => ncClient.entities.Person.filter({ company_id: currentUser?.company_id }), enabled: !!currentUser, staleTime: 0, refetchOnMount: "always" });
   const { data: enterprises = [] } = useQuery({ queryKey: ["enterprises", currentUser?.company_id], queryFn: () => ncClient.entities.Enterprise.filter({ company_id: currentUser?.company_id }), enabled: !!currentUser, staleTime: 0, refetchOnMount: "always" });

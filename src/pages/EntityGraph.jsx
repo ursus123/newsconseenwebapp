@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery } from "@tanstack/react-query";
@@ -151,7 +152,7 @@ export default function EntityGraph() {
   const [selected,          setSelected]          = useState(null);
   const [filter,            setFilter]            = useState(INITIAL_FILTER);
   const [colorBy,           setColorBy]           = useState("status");
-  const [searchQuery,       setSearchQuery]       = useState("");
+  const [searchQuery,       setSearchQuery]       = useWorkspaceState("EntityGraph.searchQuery", "");
   const [highlightPath,     setHighlightPath]     = useState(null);
   const [showExport,        setShowExport]        = useState(false);
   const [focusMode,         setFocusMode]         = useState(true);

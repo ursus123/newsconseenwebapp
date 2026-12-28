@@ -1,3 +1,6 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
+import IdjwiDockedPanel from "@/components/layout/IdjwiDockedPanel";
+import QuickAddButton from "@/components/layout/QuickAddButton";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useWindowManager } from "@/desktop/windowStore";
 import { useNotifications } from "@/desktop/notificationStore";
@@ -43,7 +46,7 @@ export default function Desktop() {
   const [iconContextMenuOpen, setIconContextMenuOpen] = useState(false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(false);
-  const [navOpen, setNavOpen]         = useState(false);
+  const [navOpen, setNavOpen]         = useWorkspaceState("Desktop.navOpen", false);
   const navRef                        = useRef(null);
   const profileSwitcherPopupRef = useRef(null);
   const quickActionsRef = useRef(null);
@@ -714,6 +717,7 @@ export default function Desktop() {
       </div>{/* end blocked-when-locked wrapper */}
 
       {/* Lock Screen — rendered on top of everything, blocks all interaction */}
+      {!lockStore.isLocked&&<><IdjwiDockedPanel currentUser={user}/><QuickAddButton currentUser={user}/></>}
       {lockStore.isLocked && (
         <LockScreen
           onUnlock={lockStore.unlock}

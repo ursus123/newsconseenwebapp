@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 /**
  * PdfToOntology.jsx — Phase J (Phase 13)
  *
@@ -187,7 +188,7 @@ export default function PdfToOntology() {
 
   // Step: "upload" | "extracting" | "preview" | "ingesting" | "plan" | "loading" | "done"
   const [step,       setStep]       = useState("upload");
-  const [entityHint, setEntityHint] = useState("auto");
+  const [entityHint, setEntityHint] = useWorkspaceState("PdfToOntology.entityHint","auto");
   const [file,       setFile]       = useState(null);
   const [dragging,   setDragging]   = useState(false);
   const [error,      setError]      = useState(null);

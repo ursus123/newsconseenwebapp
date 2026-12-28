@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 // ==============================================================
 // Agents Page — Phase 4 Agentic AI Framework
 // ==============================================================
@@ -206,7 +207,7 @@ export default function Agents() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeTab, setActiveTab]     = useState("dashboard");
+  const [activeTab, setActiveTab]     = useWorkspaceState("Agents.activeTab", "dashboard", true);
 
   const qc = useQueryClient();
 

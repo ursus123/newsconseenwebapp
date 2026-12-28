@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -127,11 +128,11 @@ export default function Enterprises() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [search, setSearch]         = useState("");
-  const [sortBy, setSortBy]         = useState("created_date_desc");
+  const [search, setSearch]         = useWorkspaceState("Enterprises.search", "");
+  const [sortBy, setSortBy]         = useWorkspaceState("Enterprises.sortBy", "created_date_desc", true);
   const [filters, setFilters]       = useState({ status: "", enterprise_type: "", operating_status: "", country: "" });
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
-  const [viewMode, setViewMode]     = useState("table");
+  const [viewMode, setViewMode]     = useWorkspaceState("Enterprises.viewMode", "table", true);
   const [selectedIds, setSelectedIds] = useState([]);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [heatmapOn, setHeatmapOn] = useState(false);

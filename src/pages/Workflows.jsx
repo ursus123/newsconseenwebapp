@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -570,7 +571,7 @@ export default function Workflows() {
   });
   const [formOpen,    setFormOpen]    = useState(false);
   const [editing,     setEditing]     = useState(null);
-  const [activeTab,   setActiveTab]   = useState("workflows"); // workflows | runs
+  const [activeTab,   setActiveTab]   = useWorkspaceState("Workflows.activeTab", "workflows", true); // workflows | runs
   const [running,     setRunning]     = useState(null);
   const { toast } = useToast();
   const qc = useQueryClient();

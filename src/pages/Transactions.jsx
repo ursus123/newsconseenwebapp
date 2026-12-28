@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -355,14 +356,14 @@ export default function Transactions() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeTab, setActiveTab]         = useState("outstanding");
-  const [period, setPeriod]               = useState("30d");
+  const [activeTab, setActiveTab]         = useWorkspaceState("Transactions.activeTab", "outstanding", true);
+  const [period, setPeriod]               = useWorkspaceState("Transactions.period", "30d", true);
   const [dateRange, setDateRange]         = useState([null, null]); // [Date|null, Date|null]
-  const [filterEnterprise, setFilterEnterprise] = useState("all");
+  const [filterEnterprise, setFilterEnterprise] = useWorkspaceState("Transactions.filterEnterprise", "all");
   const [personLedger, setPersonLedger]         = useState("");
   const [filterSource, setFilterSource]         = useState("all");
-  const [filterTag, setFilterTag]               = useState("all");
-  const [search, setSearch]                     = useState("");
+  const [filterTag, setFilterTag]               = useWorkspaceState("Transactions.filterTag", "all");
+  const [search, setSearch]                     = useWorkspaceState("Transactions.search", "");
   const [selectedIds, setSelectedIds]           = useState([]);
   const [deleteAllOpen, setDeleteAllOpen]       = useState(false);
   const qc = useQueryClient();

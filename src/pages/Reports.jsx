@@ -1,3 +1,4 @@
+import {useWorkspaceState,usePageContext} from "@/workspace/WorkspaceCore";
 import { PublishedReports } from "./ETL";
 import React, { useState, useEffect, useRef } from "react";
 import { ncClient } from "@/api/ncClient";
@@ -696,11 +697,12 @@ export default function Reports() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [selected, setSelected] = useState({ type: "all-charts", id: "all-charts" });
-  const [view, setView] = useState("folders"); // folders | chart-builder | report-builder | report-viewer | chart-viewer | ml-insights | market-template | superset | pinned-charts
-  const [editingChart, setEditingChart] = useState(null);
-  const [editingReport, setEditingReport] = useState(null);
-  const [viewingReport, setViewingReport] = useState(null);
+  const [selected, setSelected] = useWorkspaceState("Reports.selected",{ type: "all-charts", id: "all-charts" });
+  const [view, setView] = useWorkspaceState("Reports.view","folders"); // folders | chart-builder | report-builder | report-viewer | chart-viewer | ml-insights | market-template | superset | pinned-charts
+  usePageContext({tab:view,guide:"Choose a report or review its source data."});
+  const [editingChart, setEditingChart] = useWorkspaceState("Reports.editingChart",null);
+  const [editingReport, setEditingReport] = useWorkspaceState("Reports.editingReport",null);
+  const [viewingReport, setViewingReport] = useWorkspaceState("Reports.viewingReport",null);
   const [newFolderParentId, setNewFolderParentId] = useState(null);
   const [showNewFolderModal, setShowNewFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");

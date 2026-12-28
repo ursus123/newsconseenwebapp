@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,8 +48,8 @@ export default function ExpenseClaim() {
 
   const isAdmin = currentUser?.role === "admin" || currentUser?.role === "super_admin";
 
-  const [tab,    setTab]    = useState("new");
-  const [form,   setForm]   = useState(EMPTY);
+  const [tab,    setTab]    = useWorkspaceState("ExpenseClaim.tab","new");
+  const [form,   setForm]   = useWorkspaceState("ExpenseClaim.form",EMPTY);
   const [saving, setSaving] = useState(false);
   const [toast,  setToast]  = useState(null);
 

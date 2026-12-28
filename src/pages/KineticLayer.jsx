@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 /**
  * Kinetic Layer — Action types and write-back governance.
  *
@@ -559,7 +560,7 @@ function AuditLog({ companyId }) {
 export default function KineticLayer() {
   const qc = useQueryClient();
   const [executingAction, setExecutingAction] = useState(null);
-  const [activeTab, setActiveTab] = useState("actions");
+  const [activeTab, setActiveTab] = useWorkspaceState("KineticLayer.activeTab", "actions", true);
   const [customActions, setCustomActions] = useState([]);
   const [execCounts, setExecCounts] = useState({});
   const [showNewAction, setShowNewAction] = useState(false);

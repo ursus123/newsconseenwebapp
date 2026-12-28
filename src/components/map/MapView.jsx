@@ -1,3 +1,5 @@
+import {useQueryTransfer} from "@/workspace/WorkspaceCore";
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useMemo, useState } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup, Polygon, Marker, Circle, useMapEvents } from "react-leaflet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -194,16 +196,17 @@ function Metric({ label, value, tone = "slate" }) {
 }
 
 export default function MapView() {
+  const sendQuery = useQueryTransfer();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [mode, setMode] = useState("pins");
-  const [activeLayers, setActiveLayers] = useState(["addresses"]);
-  const [gridDegrees, setGridDegrees] = useState(0.1);
+  const [mode, setMode] = useWorkspaceState("MapView.mode", "pins");
+  const [activeLayers, setActiveLayers] = useWorkspaceState("MapView.activeLayers", ["addresses"]);
+  const [gridDegrees, setGridDegrees] = useWorkspaceState("MapView.gridDegrees", 0.1);
   const [selectedAddress, setSelectedAddress] = useState(null);
   const [editDraft, setEditDraft] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [analysisMode, setAnalysisMode] = useState("quality");
-  const [radiusKm, setRadiusKm] = useState(5);
+  const [analysisMode, setAnalysisMode] = useWorkspaceState("MapView.analysisMode", "quality");
+  const [radiusKm, setRadiusKm] = useWorkspaceState("MapView.radiusKm", 5);
   const [nearestLimit, setNearestLimit] = useState(10);
   const [mapPoint, setMapPoint] = useState(null);
   const [typeFilter, setTypeFilter] = useState("all");
@@ -422,8 +425,7 @@ export default function MapView() {
   };
 
   const openQueryBuilder = (sql, title = "spatial_analysis") => {
-    sessionStorage.setItem("qb_load_sql", sql);
-    sessionStorage.setItem("qb_load_title", title);
+    sendQuery(sql, title);
     navigate("/QueryBuilder");
   };
 

@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -65,8 +66,8 @@ export default function FieldVisitReport() {
     staleTime: 60_000,
   });
 
-  const [tab,    setTab]    = useState("new");
-  const [form,   setForm]   = useState(EMPTY);
+  const [tab,    setTab]    = useWorkspaceState("FieldVisitReport.tab","new");
+  const [form,   setForm]   = useWorkspaceState("FieldVisitReport.form",EMPTY);
   const [saving, setSaving] = useState(false);
   const [toast,  setToast]  = useState(null);
 

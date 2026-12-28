@@ -1,3 +1,4 @@
+import {useQueryTransfer} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
@@ -37,6 +38,7 @@ function WidgetCard({ widget, refreshKey }) {
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
   const [lastRun, setLastRun] = useState(null);
+  const sendQuery = useQueryTransfer();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -62,9 +64,7 @@ function WidgetCard({ widget, refreshKey }) {
   };
 
   const handleEdit = () => {
-    sessionStorage.setItem("qb_load_sql", widget.sql);
-    sessionStorage.setItem("qb_load_title", widget.title);
-    sessionStorage.setItem("qb_source_widget_id", widget.id);
+    sendQuery(widget.sql, widget.title);
     navigate(createPageUrl("QueryBuilder"));
   };
 

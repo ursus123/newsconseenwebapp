@@ -560,7 +560,7 @@ export default function PipelineBuilder(props) {
 }
 function Board({
   graph,
-  execution = {},
+  execution = {}, workspaceView, onWorkspaceView,
   change: commit,
   onCloneInputs,
   busy,
@@ -583,7 +583,8 @@ function Board({
   const [notice, setNotice] = useState("");
   const [suggest, setSuggest] = useState(null);
   const [hover, setHover] = useState(null);
-  const [selected, select] = useState(null);
+  const [selected,select]=useState(workspaceView?.selected||null);
+  React.useEffect(()=>{onWorkspaceView?.({selected})},[selected]);
   const flow = useReactFlow();
   const node = nodes.find((n) => n.id === selected);
   const data = node?.data;
@@ -1120,7 +1121,9 @@ function Board({
             }}
             nodeTypes={nodeTypes}
             defaultEdgeOptions={defaults}
-            fitView
+            fitView={!workspaceView?.viewport}
+            defaultViewport={workspaceView?.viewport||{x:0,y:0,zoom:1}}
+            onMoveEnd={(_,viewport)=>onWorkspaceView?.({viewport})}
             fitViewOptions={{ maxZoom: 1, padding: 0.17 }}
             minZoom={0.15}
             maxZoom={2}

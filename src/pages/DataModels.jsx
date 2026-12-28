@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { ZoomIn, ZoomOut, Maximize2, GitBranch, Database, Download, Search, X, LayoutGrid, Keyboard, Copy, CheckCheck, ChevronRight, Info, AlertTriangle } from "lucide-react";
 import { NotebookStore } from "@/components/querybuilder/NotebookStore";
@@ -2140,7 +2141,7 @@ export default function DataModels() {
   const [hoveredTable, setHoveredTable]   = useState(null);
   const [hoveredEdge, setHoveredEdge]     = useState(null);
   const [notebooks, setNotebooks]     = useState(NotebookStore.getAll());
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useWorkspaceState("DataModels.searchQuery", "");
   const [enabledLayers, setEnabledLayers] = useState(new Set(ALL_LAYERS));
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [animating, setAnimating]     = useState(false);

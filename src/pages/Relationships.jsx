@@ -1,3 +1,4 @@
+import {useWorkspaceState,usePageContext} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -107,14 +108,15 @@ export default function Relationships() {
   const [deleting, setDeleting] = useState(null);
   const [endTarget, setEndTarget] = useState(null);
   const [detailRel, setDetailRel] = useState(null);
-  const [activeTab, setActiveTab] = useState("all");
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState({ status: "" });
+  const [activeTab, setActiveTab] = useWorkspaceState("Relationships.activeTab","all");
+  const [search, setSearch] = useWorkspaceState("Relationships.search","");
+  const [filters, setFilters] = useWorkspaceState("Relationships.filters",{ status: "" });
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
-  const [viewMode, setViewMode] = useState("table");
+  const [viewMode, setViewMode] = useWorkspaceState("Relationships.viewMode","table");
+  usePageContext({tab:viewMode,guide:"Select an entity to examine the reported relationship."});
   const { data: currentUser = null } = useQuery({
     queryKey: ["currentUser"],
     queryFn: () => ncClient.auth.me(),

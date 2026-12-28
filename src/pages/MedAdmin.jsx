@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,7 +42,7 @@ export default function MedAdmin() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeTab, setActiveTab] = useState("home");
+  const [activeTab, setActiveTab] = useWorkspaceState("MedAdmin.activeTab", "home", true);
   const [selectedClient, setSelectedClient] = useState(null);
   const [prnOpen, setPrnOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);

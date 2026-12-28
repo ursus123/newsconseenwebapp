@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -752,7 +753,7 @@ function AboutSection({ user }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function DesktopSettings() {
   const qc = useQueryClient();
-  const [active, setActive] = useState("profile");
+  const [active, setActive] = useWorkspaceState("DesktopSettings.active", "profile");
   const { data: user = null } = useQuery({
     queryKey: ["currentUser"],
     queryFn: () => ncClient.auth.me(),

@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useCallback } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -2810,7 +2811,7 @@ export default function Connectors({ onTransformSample } = {}) {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeConnector, setActiveConnector] = useState(null);
+  const [activeConnector, setActiveConnector] = useWorkspaceState("Connectors.provider", null);
   const [scheduleModalConnector, setScheduleModalConnector] = useState(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();

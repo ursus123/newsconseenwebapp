@@ -1,3 +1,4 @@
+import {useWorkspaceState,usePageContext} from "@/workspace/WorkspaceCore";
 /**
  * CompanyGraphHome.jsx
  *
@@ -1100,13 +1101,14 @@ export default function CompanyGraphHome() {
   const listFnUser = useEntityListFn(currentUser);
 
   // ── Graph state ─────────────────────────────────────────────────────────────
-  const [graphMode,      setGraphMode]      = useState("operational_focus");
-  const [activeFilter,   setActiveFilter]   = useState(null);   // pulse bar filter
+  const [graphMode,      setGraphMode]      = useWorkspaceState("CompanyGraphHome.graphMode","operational_focus");
+  usePageContext({tab:graphMode,guide:"Inspect a relationship and its supporting evidence before proposing a correction."});
+  const [activeFilter,   setActiveFilter]   = useWorkspaceState("CompanyGraphHome.activeFilter",null);   // pulse bar filter
   const [selectedNode,   setSelectedNode]   = useState(null);   // clicked node data
-  const [visibleTypes,   setVisibleTypes]   = useState(new Set(Object.keys(ENTITY_CONFIG)));
+  const [visibleTypes,   setVisibleTypes]   = useWorkspaceState("CompanyGraphHome.visibleTypes",new Set(Object.keys(ENTITY_CONFIG)));
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   const [scopeId, setScopeId] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchTerm, setSearchTerm] = useWorkspaceState("CompanyGraphHome.searchTerm","");
   const [focusNodeId, setFocusNodeId] = useState("");
   const [focusEdgeId, setFocusEdgeId] = useState("");
   const [neighborhoodGraph, setNeighborhoodGraph] = useState(null);

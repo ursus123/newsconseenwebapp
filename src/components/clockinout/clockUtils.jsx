@@ -91,6 +91,9 @@ export function addToOfflineQueue(email, action) {
   q.push({ ...action, queued_at: new Date().toISOString() });
   localStorage.setItem(OFFLINE_QUEUE_KEY(email), JSON.stringify(q));
 }
+export function saveOfflineQueue(scope, actions) {
+  localStorage.setItem(OFFLINE_QUEUE_KEY(scope), JSON.stringify(actions));
+}
 export function clearOfflineQueue(email) {
   localStorage.removeItem(OFFLINE_QUEUE_KEY(email));
 }

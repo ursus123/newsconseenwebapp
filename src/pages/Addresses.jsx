@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -86,8 +87,8 @@ export default function Addresses() {
   const [geocodeProgress, setGeocodeProgress] = useState(null);
   const [geocodingRowId, setGeocodingRowId] = useState(null);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
-  const [viewMode, setViewMode] = useState("table");
-  const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useWorkspaceState("Addresses.viewMode", "table", true);
+  const [search, setSearch] = useWorkspaceState("Addresses.search", "");
   const [filters, setFilters] = useState({ status: "", gps: "" });
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);

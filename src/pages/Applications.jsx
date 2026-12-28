@@ -1,3 +1,4 @@
+import {useWorkspaceState,useWorkspace} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
@@ -34,7 +35,8 @@ function getRecentApps(email) {
 export default function Applications() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [search, setSearch] = useState("");
+  const deviceScope = useWorkspace()?.scope;
+  const [search, setSearch] = useWorkspaceState("Applications.search", "");
   const [activeCategory, setActiveCategory] = useState("All");
   const [comingSoonApp, setComingSoonApp] = useState(null);
   const [upgradeApp, setUpgradeApp] = useState(null);
@@ -46,7 +48,7 @@ export default function Applications() {
     refetchOnMount: "always",
   });
 
-  const recentIds = user?.email ? getRecentApps(user.email) : [];
+  const recentIds = deviceScope ? getRecentApps(deviceScope) : [];
 
   // Load enterprise to determine industry
   const { data: enterprises = [] } = useQuery({
@@ -146,7 +148,7 @@ export default function Applications() {
       setComingSoonApp(app);
       return;
     }
-    saveRecentApp(user?.email, app.id);
+    saveRecentApp(deviceScope, app.id);
     navigate(createPageUrl(app.route));
   };
 

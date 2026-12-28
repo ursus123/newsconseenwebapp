@@ -1,3 +1,5 @@
+import SnapshotInspector from "@/workspace/SnapshotInspector";
+import {useWorkspace,useWorkspaceState,usePageContext} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   PlayCircle, CheckCircle2, RefreshCw, History, Trash2,
@@ -25,7 +27,7 @@ import ResultChart from "../components/querybuilder/ResultChart";
 import SqlAutocomplete from "../components/querybuilder/SqlAutocomplete";
 import SavedQueriesPanel from "../components/querybuilder/SavedQueriesPanel";
 import SaveQueryModal from "../components/querybuilder/SaveQueryModal";
-import { TabStore } from "../components/querybuilder/TabStore";
+import { TabStore as DefaultTabStore } from "../components/querybuilder/TabStore";
 import AnalyticsPanel from "../components/querybuilder/AnalyticsPanel";
 import TemplatesPanel from "../components/querybuilder/TemplatesPanel";
 import DashboardWidgetsPanel from "../components/querybuilder/DashboardWidgetsPanel";
@@ -304,6 +306,9 @@ let _tabIdCounter = Date.now();
 const newTabId = () => String(++_tabIdCounter);
 
 export default function QueryBuilder() {
+  const work=useWorkspace();
+  const TabStore=DefaultTabStore.forScope(work?.scope);
+  const historyKey=(work?.scope||"anonymous")+"/query-history";
   // ── Tabs state ───────────────────────────────────────────────────────
   const [tabs, setTabs] = useState(() => TabStore.getTabs());
   const [activeTabId, setActiveTabId] = useState(() => TabStore.getActiveId());
@@ -354,15 +359,16 @@ export default function QueryBuilder() {
   const [loading, setLoading] = useState(false);
   const [activeTable, setActiveTable] = useState(null);
   const [uploadedTables, setUploadedTables] = useState(() => UploadedDataStore.getAll());
-  const [leftTab, setLeftTab] = useState("tables");
-  const [midTab, setMidTab] = useState("script");
+  const [leftTab, setLeftTab] = useWorkspaceState("QueryBuilder.leftTab","tables");
+  const [midTab, setMidTab] = useWorkspaceState("QueryBuilder.midTab","script");
+  usePageContext({tab:midTab,component:leftTab,label:activeTab?.name,kind:"query",guide:"Review the selected query and its data sources before running. Query text stays out of page context."});
   const [showChart, setShowChart] = useState(false);
-  const [selectedChartType, setSelectedChartType] = useState("bar");
+  const [selectedChartType, setSelectedChartType] = useWorkspaceState("QueryBuilder.selectedChartType","bar");
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [showPinModal, setShowPinModal] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [queryHistory, setQueryHistory] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("qb_history") || "[]"); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(historyKey) || "[]"); } catch { return []; }
   });
   const [confirmState, setConfirmState] = useState(null);
   const [validationErrors, setValidationErrors] = useState([]);
@@ -374,7 +380,7 @@ export default function QueryBuilder() {
   // ── SQL Autocomplete ──────────────────────────────────────────────────
   const textareaRef = useRef(null);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
-  const [cursorPos, setCursorPos] = useState(0);
+  const [cursorPos, setCursorPos] = useWorkspaceState("QueryBuilder.cursorPos",0);
 
   const allTableNames = [
     ...Object.keys(MASTER_TABLES),
@@ -504,37 +510,27 @@ export default function QueryBuilder() {
   }, []);
 
   // Load SQL from Reports page "Edit in QueryBuilder" action
-  // or from Copilot "Run in Query Builder" (qb_preload_sql)
   useEffect(() => {
-    const preloadSql = sessionStorage.getItem("qb_preload_sql");
-    if (preloadSql) {
-      setSql(preloadSql);
+    const transfer = work?.takeQuery();
+    if (transfer) {
+      const tab = {id:crypto.randomUUID(), name:(transfer.title || "query")+".sql",sql:transfer.sql,savedQueryId:null};
+      setTabs(prev => { const next=[...prev,tab]; TabStore.setTabs(next); return next; });
+      setActiveTabId(tab.id);
+      TabStore.setActiveId(tab.id);
       setMidTab("script");
-      setMessage("Idjwi query loaded - verify or run it here.");
-      sessionStorage.removeItem("qb_preload_sql");
+      setMessage("Query opened in a new tab. Review before running.");
       return;
-    }
-    const savedSql = sessionStorage.getItem("qb_load_sql");
-    const savedTitle = sessionStorage.getItem("qb_load_title");
-    if (savedSql) {
-      setSql(savedSql);
-      if (savedTitle) updateTab(activeTabId, { name: savedTitle + ".sql", sql: savedSql });
-      setMidTab("script");
-      setMessage(`Loaded: "${savedTitle || "pinned chart"}"`);
-      sessionStorage.removeItem("qb_load_sql");
-      sessionStorage.removeItem("qb_load_title");
-      sessionStorage.removeItem("qb_source_widget_id");
     }
     const params = new URLSearchParams(window.location.search);
     const urlSql = params.get("sql");
     const urlTitle = params.get("title");
     if (urlSql) {
-      const decoded = decodeURIComponent(urlSql);
+      const decoded = urlSql;
       setSql(decoded);
       if (urlTitle) updateTab(activeTabId, { name: `${urlTitle}.sql`, sql: decoded });
       setMidTab("script");
       setMessage(`Loaded from link: "${urlTitle || "query"}"`);
-      if (params.get("run") === "1") setTimeout(() => doExecute(decoded), 0);
+      // Review linked SQL before any execution.
     }
   }, []);
 
@@ -554,11 +550,11 @@ export default function QueryBuilder() {
       setMessage(result.message);
       setVerifiedAt(new Date().toISOString());
       const entry = { sql: runSql, status: "ok", message: result.message, rows: result.rows?.length ?? 0, ts: new Date().toISOString(), ms: Date.now() - startTime };
-      setQueryHistory((prev) => { const next = [entry, ...prev].slice(0, 50); localStorage.setItem("qb_history", JSON.stringify(next)); return next; });
+      setQueryHistory((prev) => { const next = [entry, ...prev].slice(0, 50); localStorage.setItem(historyKey, JSON.stringify(next)); return next; });
     } catch (e) {
       setError(e.message);
       const entry = { sql: runSql, status: "error", message: e.message, rows: 0, ts: new Date().toISOString(), ms: Date.now() - startTime };
-      setQueryHistory((prev) => { const next = [entry, ...prev].slice(0, 50); localStorage.setItem("qb_history", JSON.stringify(next)); return next; });
+      setQueryHistory((prev) => { const next = [entry, ...prev].slice(0, 50); localStorage.setItem(historyKey, JSON.stringify(next)); return next; });
     } finally {
       loadingRef.current = false;
       setLoading(false);
@@ -644,6 +640,7 @@ export default function QueryBuilder() {
 
       {/* ── LEFT ─────────────────────────────────────────────────────── */}
       <aside style={{ width: leftWidth, minWidth: 180 }} className="shrink-0 flex flex-col border-r border-white/5 overflow-hidden">
+        <SnapshotInspector company={currentUser?.company_id} scope={work?.scope} />
         {/* Left tab bar */}
         <div className="flex items-center border-b border-white/5 shrink-0 bg-slate-800/30 overflow-x-auto">
           {LEFT_TABS.map(({ key, label, icon: Icon }) => (
@@ -1028,7 +1025,7 @@ export default function QueryBuilder() {
                 <>
                   <div className="flex items-center justify-between mb-2 px-1">
                     <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest">{queryHistory.length} queries</span>
-                    <button onClick={() => { setQueryHistory([]); localStorage.removeItem("qb_history"); }}
+                    <button onClick={() => { setQueryHistory([]); localStorage.removeItem(historyKey); }}
                       className="flex items-center gap-1 text-[10px] text-slate-600 hover:text-rose-400 transition-colors">
                       <Trash2 className="w-3 h-3" /> Clear
                     </button>

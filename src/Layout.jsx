@@ -1,3 +1,4 @@
+import {WorkspaceScroll,RecentWork} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import * as Sentry from "@sentry/react";
@@ -800,13 +801,15 @@ export default function Layout({ children, currentPageName }) {
           </header>
 
           <div className="flex-1 overflow-hidden flex flex-col">
-            <div className="flex-1 overflow-y-auto flex flex-col">
+            <WorkspaceScroll>
               <div className="p-4 lg:p-8 max-w-[1600px] mx-auto w-full flex-1 flex flex-col">
                 <TenantGuard currentUser={currentUser}>
+                  {["Dashboard","CompanyGraphHome"].includes(currentPageName)&&<RecentWork/>}
+                  {currentPageName==="Settings"&&<RecentWork settings/>}
                   {children}
                 </TenantGuard>
               </div>
-            </div>
+            </WorkspaceScroll>
           </div>
         </main>
       </div>

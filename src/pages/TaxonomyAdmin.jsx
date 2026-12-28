@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import { useState, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -100,8 +101,8 @@ function OptionRow({ opt, selectedForMerge, onToggleMerge, onDeactivate, onDelet
 
 // ── Field section ────────────────────────────────────────────────────────────
 function FieldSection({ fieldLabel, options, onDeactivate, onMerge }) {
-  const [expanded, setExpanded]         = useState(true);
-  const [search, setSearch]             = useState("");
+  const [expanded, setExpanded]         = useWorkspaceState("TaxonomyAdmin.expanded." + fieldLabel, true);
+  const [search, setSearch]             = useWorkspaceState("TaxonomyAdmin.search." + fieldLabel, "");
   const [selectedIds, setSelectedIds]   = useState(new Set());
   const [mergeTarget, setMergeTarget]   = useState("");
   const [showMergePanel, setShowMergePanel] = useState(false);

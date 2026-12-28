@@ -1,3 +1,4 @@
+import {useQueryTransfer} from "@/workspace/WorkspaceCore";
 import React, { useMemo, useState } from "react";
 import { Activity, ArrowUpRight, BarChart2, Brain, Check, Code2, Loader2, Pin, Table2, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -108,6 +109,7 @@ export default function ChartCard({ title, description, sql, currentUser, entity
   const [explainOpen, setExplainOpen] = useState(false);
   const [advisorLoading, setAdvisorLoading] = useState(false);
   const [advisorText, setAdvisorText] = useState("");
+  const sendQuery = useQueryTransfer();
   const navigate = useNavigate();
 
   const rows = useMemo(() => {
@@ -149,8 +151,7 @@ export default function ChartCard({ title, description, sql, currentUser, entity
 
   const handleOpenInQB = () => {
     if (!sql) return;
-    sessionStorage.setItem("qb_load_sql", sql);
-    sessionStorage.setItem("qb_load_title", title);
+    sendQuery(sql, title);
     navigate("/QueryBuilder");
   };
 

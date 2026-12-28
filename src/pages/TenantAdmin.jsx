@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 // ==============================================================
 // TenantAdmin — Platform-level multi-tenant admin UI
 // Visible to super_admin only.
@@ -497,7 +498,7 @@ function AddTenantForm({ onCreated }) {
 export default function TenantAdmin() {
   const qc = useQueryClient();
   const [tab,            setTab]            = useState("tenants");
-  const [search,         setSearch]         = useState("");
+  const [search,         setSearch]         = useWorkspaceState("TenantAdmin.search", "");
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [actionMsg,      setActionMsg]      = useState(null);
 

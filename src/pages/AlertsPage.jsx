@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, CheckCircle, Send, RefreshCw, Settings, Phone,
@@ -87,7 +88,7 @@ function ChannelBadge({ name, icon: Icon, configured }) {
 // Test channel panel
 // ----------------------------------------------------------
 function TestChannelPanel({ companyId }) {
-  const [channel,    setChannel]    = useState("email");
+  const [channel,    setChannel]    = useWorkspaceState("AlertsPage.channel", "email");
   const [recipient,  setRecipient]  = useState("");
   const [testing,    setTesting]    = useState(false);
   const [testResult, setTestResult] = useState(null);

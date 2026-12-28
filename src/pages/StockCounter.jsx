@@ -1,3 +1,4 @@
+import {useWorkspaceState,useWorkspace} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
@@ -32,20 +33,22 @@ export default function StockCounter() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeTab, setActiveTab] = useState("sheet");
+  const workspace = useWorkspace();
+  const [activeTab, setActiveTab] = useWorkspaceState("StockCounter.activeTab", "sheet", true);
   const [session, setSession] = useState(null);
   const [showNewSession, setShowNewSession] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const [submitResult, setSubmitResult] = useState(null);
   const [hasDraft, setHasDraft] = useState(false);
   const [draftInfo, setDraftInfo] = useState(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useWorkspaceState("StockCounter.searchQuery", "");
   const [categoryFilter, setCategoryFilter] = useState("All");
 
   // Check for saved draft
   useEffect(() => {
     if (!currentUser?.email) return;
-    const draftKey = `stock_count_draft_${currentUser.email}_${currentUser.company_id || "default"}`;
+    if (!workspace?.scope) return;
+    const draftKey = workspace.scope + "/stock-count";
     const saved = localStorage.getItem(draftKey);
     if (saved) {
       try {
@@ -107,7 +110,8 @@ export default function StockCounter() {
   // Auto-save session to localStorage whenever it changes
   useEffect(() => {
     if (!session || !currentUser?.email) return;
-    const draftKey = `stock_count_draft_${currentUser.email}_${session.enterprise || "default"}`;
+    if (!workspace?.scope) return;
+    const draftKey = workspace.scope + "/stock-count";
     localStorage.setItem(draftKey, JSON.stringify(session));
   }, [session, currentUser?.email]);
 
@@ -158,7 +162,8 @@ export default function StockCounter() {
   };
 
   const handleDiscardDraft = () => {
-    const draftKey = `stock_count_draft_${currentUser?.email}_${session?.enterprise || currentUser?.company_id || "default"}`;
+    if (!workspace?.scope) return;
+    const draftKey = workspace.scope + "/stock-count";
     localStorage.removeItem(draftKey);
     setHasDraft(false);
     setDraftInfo(null);
@@ -233,7 +238,8 @@ export default function StockCounter() {
       }),
     }, currentUser);
 
-    const draftKey = `stock_count_draft_${currentUser?.email}_${session?.enterprise || "default"}`;
+    if (!workspace?.scope) return;
+    const draftKey = workspace.scope + "/stock-count";
     localStorage.removeItem(draftKey);
 
     // Fire shrinkage insight if negative variance found

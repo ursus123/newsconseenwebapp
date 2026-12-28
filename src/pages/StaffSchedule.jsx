@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,10 +26,10 @@ export default function StaffSchedule() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [baseDate, setBaseDate] = useState(new Date());
-  const [view, setView] = useState("week"); // week | day | month
-  const [selectedEnterprise, setSelectedEnterprise] = useState("");
-  const [highlightedStaff, setHighlightedStaff] = useState(null);
+  const [baseDate, setBaseDate] = useWorkspaceState("StaffSchedule.baseDate", new Date());
+  const [view, setView] = useWorkspaceState("StaffSchedule.view", "week"); // week | day | month
+  const [selectedEnterprise, setSelectedEnterprise] = useWorkspaceState("StaffSchedule.selectedEnterprise", "");
+  const [highlightedStaff, setHighlightedStaff] = useWorkspaceState("StaffSchedule.highlightedStaff", null);
   const [shiftModal, setShiftModal] = useState(null); // { staff, date, task }
   const [copyConfirm, setCopyConfirm] = useState(false);
   const [copyResult, setCopyResult] = useState(null);

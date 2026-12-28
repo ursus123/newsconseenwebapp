@@ -96,7 +96,7 @@ const stages = {
   transform: ["Transform", Workflow],
   destination: ["Load", UploadCloud],
 };
-export default function Lineage({ preview, loadParent }) {
+export default function Lineage({ preview, loadParent, onVerify }) {
   const [open, setOpen] = useState(!!preview.expandLineage);
   const [history, setHistory] = useState([]);
   const [status, message] = useState(""),
@@ -133,6 +133,8 @@ export default function Lineage({ preview, loadParent }) {
     message("Checking all rows...");
     try {
       const actual = await rowsHash(preview.rows);
+      if (record.snapshotId)
+        onVerify?.(record.snapshotId, actual === last.sha256);
       message(
         actual === last.sha256
           ? "All " +
@@ -311,6 +313,10 @@ export default function Lineage({ preview, loadParent }) {
                     items={{
                       Pipeline: p.pipeline,
                       "Run ID": p.runId,
+                      Schedule: p.automation?.name,
+                      "Scheduled job": p.automation?.jobId,
+                      Trigger: p.automation?.trigger,
+                      "Pipeline version": p.automation?.versionId,
                       Started: date(p.startedAt),
                       "Step finished": date(last.finishedAt),
                       "Snapshot ID": record.snapshotId,

@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import {
@@ -220,7 +221,7 @@ export default function PdfToExcel() {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [uploadedToSystem, setUploadedToSystem] = useState(new Set());
   const [dragging, setDragging] = useState(false);
-  const [viewMode, setViewMode] = useState("split"); // "split" | "pdf" | "data"
+  const [viewMode, setViewMode] = useWorkspaceState("PdfToExcel.viewMode", "split", true); // "split" | "pdf" | "data"
 
   const handleFile = (f) => {
     if (!f || !f.name.match(/\.pdf$/i)) { setError("Please upload a valid PDF file."); return; }

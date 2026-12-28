@@ -1,3 +1,6 @@
+import {useQueryTransfer} from "@/workspace/WorkspaceCore";
+import {useWorkspace} from "@/workspace/WorkspaceCore";
+import {workspaceAnswer} from "@/workspace/core";
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
@@ -585,9 +588,10 @@ function SourcesPanel({ toolsDetail, onOpenQueryBuilder }) {
   const navigate = useNavigate();
   if (!toolsDetail || toolsDetail.length === 0) return null;
 
+  const sendQuery = useQueryTransfer();
   const openInQueryBuilder = (sql) => {
     if (sql) {
-      sessionStorage.setItem("qb_preload_sql", sql);
+      sendQuery(sql, "Idjwi");
     }
     navigate(createPageUrl("QueryBuilder"));
   };
@@ -1626,8 +1630,14 @@ export default function CopilotChat({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [messages, setMessages]   = useState([]);
-  const [input, setInput]         = useState(initialMessage || "");
+  const workspace=useWorkspace();
+  const shared=workspace&&String(workspace.tenant)===String(currentUser?.company_id)&&workspace.actor===currentUser?.id?workspace:null;
+  const activeContext=pageContext?.detached?null:shared?.pin||shared?.active;
+  const [localMessages,setLocalMessages]=useState([]);
+  const [localInput,setLocalInput]=useState(initialMessage||"");
+  const messages=shared?.chat??localMessages,setMessages=shared?.setChat||setLocalMessages;
+  const input=shared?.prompt??localInput,setInput=shared?.setPrompt||setLocalInput;
+  useEffect(()=>{if(initialMessage&&!autoSend)setInput(initialMessage)},[initialMessage,autoSend]);
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState(null);
   const [context, setContext]     = useState(null);
@@ -1637,7 +1647,8 @@ export default function CopilotChat({
   const messagesEndRef             = useRef(null);
   const inputRef                   = useRef(null);
   const fileInputRef               = useRef(null);
-  const sessionIdRef               = useRef(`idjwi_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const localSession = useRef(`idjwi_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const sessionIdRef=shared?.session||localSession;
   const [uploadingFile, setUploadingFile] = useState(false);
 
   const openQueryBuilder = useCallback(() => navigate("/QueryBuilder"), [navigate]);
@@ -1653,11 +1664,13 @@ export default function CopilotChat({
       .replace(/^\//, "")
       .replace(/\/.*/, "")
       || "Home";
+    if(pageContext?.detached)return {surface:"idjwi_chat",...extra};
     const base = {
       ...(pageContext || {}),
-      current_page: pageContext?.current_page || pageContext?.page || routeName,
+      workspace_view:activeContext?{page:activeContext.page,tab:activeContext.tab,component:activeContext.component,kind:activeContext.kind,resource_id:activeContext.resourceId,row_count:activeContext.rows}:undefined,
+      current_page: pageContext?.current_page || pageContext?.page || activeContext?.page || routeName,
       route: location.pathname,
-      url: typeof window !== "undefined" ? window.location.href : "",
+      url: typeof window !== "undefined" ? window.location.origin+location.pathname : "",
       surface: "idjwi_chat",
       enterprise_name: currentUser?.enterprise_name || pageContext?.enterprise_name || "",
       selected_entity_type: pageContext?.selected_entity_type || pageContext?.entity_type || "",
@@ -1668,7 +1681,7 @@ export default function CopilotChat({
       operational_unit_type: operationalScope?.type || "",
     };
     return { ...base, ...extra };
-  }, [currentUser?.enterprise_name, location.pathname, operationalScope, pageContext]);
+  }, [currentUser?.enterprise_name, location.pathname, operationalScope, pageContext, activeContext]);
 
   // Load context
   useEffect(() => {
@@ -1887,6 +1900,11 @@ export default function CopilotChat({
       id: Date.now(), role: "user", content: question, timestamp: new Date().toISOString(),
     };
 
+    const guidance=!teachMode&&!questionOverride&&workspaceAnswer(question,activeContext);
+    if(guidance){
+      setMessages(prev=>[...prev,userMsg,{id:Date.now()+1,role:"assistant",content:guidance,timestamp:new Date().toISOString(),tools_called:[],data:{}}]);
+      return;
+    }
     if (teachMode) {
       setMessages(prev => [...prev, userMsg]);
       setLoading(true);
@@ -2132,7 +2150,7 @@ export default function CopilotChat({
             {/* Clear chat */}
             {hasMessages && (
               <button
-                onClick={() => { setMessages([]); setError(null); }}
+                onClick={() => { setMessages([]);setInput("");setError(null);sessionIdRef.current=crypto.randomUUID();if(shared)shared.session.current=sessionIdRef.current; }}
                 title="Clear chat"
                 className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-400 hover:bg-slate-50 hover:text-slate-600 transition-colors"
               >

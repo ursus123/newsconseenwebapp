@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -219,11 +220,11 @@ function AdminTasksView({ tasks, appUsers, enterprises, products, services, peop
   const [detailTask, setDetailTask] = useState(null);
   const [outcomeTask, setOutcomeTask] = useState(null);
   const [filter, setFilter] = useState("all");
-  const [viewMode, setViewMode] = useState("kanban");
-  const [filterPerson, setFilterPerson] = useState("");
-  const [filterEnterprise, setFilterEnterprise] = useState("");
-  const [filterTag, setFilterTag] = useState("");
-  const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useWorkspaceState("Tasks.viewMode","kanban");
+  const [filterPerson, setFilterPerson] = useWorkspaceState("Tasks.filterPerson","");
+  const [filterEnterprise, setFilterEnterprise] = useWorkspaceState("Tasks.filterEnterprise","");
+  const [filterTag, setFilterTag] = useWorkspaceState("Tasks.filterTag","");
+  const [search, setSearch] = useWorkspaceState("Tasks.search","");
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkAssignee, setBulkAssignee] = useState("");
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);

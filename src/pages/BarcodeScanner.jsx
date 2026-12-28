@@ -1,3 +1,4 @@
+import {useWorkspaceState,useWorkspace} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery } from "@tanstack/react-query";
@@ -44,7 +45,8 @@ export default function BarcodeScanner() {
   const [selectedEnterprise, setSelectedEnterprise] = useState("");
   const [mode, setMode] = useState("in"); // in | out | check
   const [bulkMode, setBulkMode] = useState(false);
-  const [mobileTab, setMobileTab] = useState("scanner"); // scanner | activity
+  const deviceScope = useWorkspace()?.scope;
+  const [mobileTab, setMobileTab] = useWorkspaceState("BarcodeScanner.mobileTab", "scanner"); // scanner | activity
 
   const [scannedProduct, setScannedProduct] = useState(null);
   const [notFound, setNotFound] = useState(null);
@@ -56,7 +58,7 @@ export default function BarcodeScanner() {
 
   const [activityLog, setActivityLog] = useState([]);
   const [bulkQueue, setBulkQueue] = useState([]);
-  const [lowStockFilter, setLowStockFilter] = useState("low"); // "low" | "zero"
+  const [lowStockFilter, setLowStockFilter] = useWorkspaceState("BarcodeScanner.lowStockFilter", "low"); // "low" | "zero"
 
   const barcodeInputRef = useRef(null);
   const productCardRef = useRef(null);
@@ -88,13 +90,13 @@ export default function BarcodeScanner() {
 
   // Scan history helpers
   const getScanHistory = () => {
-    try { return JSON.parse(localStorage.getItem(`scanner_history_${user?.email}`) || "[]"); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(`scanner_history_${deviceScope}`) || "[]"); } catch { return []; }
   };
   const pushScanHistory = (val) => {
     if (!user?.email) return;
     const hist = getScanHistory().filter((v) => v !== val);
     hist.unshift(val);
-    localStorage.setItem(`scanner_history_${user.email}`, JSON.stringify(hist.slice(0, 10)));
+    localStorage.setItem(`scanner_history_${deviceScope}`, JSON.stringify(hist.slice(0, 10)));
   };
 
   // Keyboard shortcuts

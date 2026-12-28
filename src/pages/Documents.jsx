@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -130,8 +131,8 @@ export default function Documents() {
   const [editing, setEditing]         = useState(null);
   const [deleting, setDeleting]       = useState(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
-  const [search, setSearch]           = useState("");
-  const [activeTab, setActiveTab]     = useState("all");
+  const [search, setSearch]           = useWorkspaceState("Documents.search", "");
+  const [activeTab, setActiveTab]     = useWorkspaceState("Documents.activeTab", "all", true);
   const [selectedIds, setSelectedIds] = useState([]);
 
   const qc = useQueryClient();

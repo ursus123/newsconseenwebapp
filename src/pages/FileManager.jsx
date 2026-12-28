@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useRef } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery } from "@tanstack/react-query";
@@ -57,8 +58,8 @@ export default function FileManager() {
   const [currentFolderId, setCurrentFolderId] = useState(null);
   const [breadcrumb, setBreadcrumb] = useState([]);
   const [selected, setSelected] = useState(new Set());
-  const [viewMode, setViewMode] = useState("list"); // list | grid
-  const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useWorkspaceState("FileManager.viewMode", "list", true); // list | grid
+  const [search, setSearch] = useWorkspaceState("FileManager.search", "");
   const [renaming, setRenaming] = useState(null); // file id being renamed
   const [renameValue, setRenameValue] = useState("");
   const [uploading, setUploading] = useState(false);

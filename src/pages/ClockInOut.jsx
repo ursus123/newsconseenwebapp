@@ -1,3 +1,4 @@
+import {useWorkspaceState,useWorkspace} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import {
   todayStr, nowTimeStr, fmtDuration, getLocationCoords, getLocationString,
-  getOfflineQueue, addToOfflineQueue, clearOfflineQueue, LAST_ENTERPRISE_KEY
+  getOfflineQueue, addToOfflineQueue, saveOfflineQueue, LAST_ENTERPRISE_KEY
 } from "@/components/clockinout/clockUtils";
 import ClockInModal from "@/components/clockinout/ClockInModal";
 import ClockOutModal from "@/components/clockinout/ClockOutModal";
@@ -169,7 +170,8 @@ export default function ClockInOut() {
   const [showClockInModal, setShowClockInModal] = useState(false);
   const [showClockOutModal, setShowClockOutModal] = useState(false);
   const [currentEnterprise, setCurrentEnterprise] = useState("");
-  const [activeTab, setActiveTab] = useState("today");
+  const deviceScope = useWorkspace()?.scope;
+  const [activeTab, setActiveTab] = useWorkspaceState("ClockInOut.activeTab", "today", true);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [offlineQueue, setOfflineQueue] = useState([]);
   const [syncedCount, setSyncedCount] = useState(0);
@@ -178,9 +180,9 @@ export default function ClockInOut() {
   useEffect(() => {
     if (!user?.email) return;
     // Restore last enterprise and offline queue once user is known
-    const saved = localStorage.getItem(LAST_ENTERPRISE_KEY(user.email));
+    const saved = localStorage.getItem(LAST_ENTERPRISE_KEY(deviceScope));
     if (saved) setCurrentEnterprise(saved);
-    setOfflineQueue(getOfflineQueue(user.email));
+    setOfflineQueue(getOfflineQueue(deviceScope));
   }, [user?.email]);
 
   // Online/offline detection
@@ -188,15 +190,17 @@ export default function ClockInOut() {
     const goOnline = async () => {
       setIsOnline(true);
       if (!user) return;
-      const queue = getOfflineQueue(user.email);
+      const queue = getOfflineQueue(deviceScope);
       if (queue.length === 0) return;
-      // Process queue
+      const remaining = [...queue];
       for (const action of queue) {
-        await createRecord("task", action.taskData, user).catch(() => {});
+        try { await createRecord("task", action.taskData, user); }
+        catch { break; }
+        remaining.shift();
+        saveOfflineQueue(deviceScope, remaining);
       }
-      clearOfflineQueue(user.email);
-      setOfflineQueue([]);
-      setSyncedCount(queue.length);
+      setOfflineQueue(remaining);
+      setSyncedCount(queue.length - remaining.length);
       qc.invalidateQueries({ queryKey: ["clock-tasks"] });
       setTimeout(() => setSyncedCount(0), 5000);
     };
@@ -316,8 +320,8 @@ export default function ClockInOut() {
       };
 
       if (!isOnline) {
-        addToOfflineQueue(user.email, { taskData });
-        setOfflineQueue(getOfflineQueue(user.email));
+        addToOfflineQueue(deviceScope, { taskData });
+        setOfflineQueue(getOfflineQueue(deviceScope));
         return { offline: true };
       }
 
@@ -343,7 +347,7 @@ export default function ClockInOut() {
     setShowClockInModal(false);
     if (enterprise) {
       setCurrentEnterprise(enterprise);
-      localStorage.setItem(LAST_ENTERPRISE_KEY(user.email), enterprise);
+      localStorage.setItem(LAST_ENTERPRISE_KEY(deviceScope), enterprise);
     }
     if (coords) setClockInCoords(coords);
     const time = nowTimeStr();
@@ -383,7 +387,7 @@ export default function ClockInOut() {
     createTask.mutate({ task_type: "stock_transfer", title: "Transfer", notes, enterprise });
     if (enterprise) {
       setCurrentEnterprise(enterprise);
-      localStorage.setItem(LAST_ENTERPRISE_KEY(user.email), enterprise);
+      localStorage.setItem(LAST_ENTERPRISE_KEY(deviceScope), enterprise);
     }
     showToast(`Transferred to ${enterprise || address} ✓`);
   };

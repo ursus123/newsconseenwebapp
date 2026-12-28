@@ -1,3 +1,4 @@
+import {useWorkspaceState,usePageContext,useWorkspace} from "@/workspace/WorkspaceCore";
 // ==============================================================
 // Newsconseen OS — Mobile Field Shell (Phase 6)
 // ==============================================================
@@ -48,13 +49,14 @@ const triggerETL = (entity) =>
     headers: RAILWAY_API_KEY ? { "x-api-key": RAILWAY_API_KEY } : {},
   }).catch(() => {});
 
-// ── Offline queue helpers (mirrors sw.js IndexedDB logic) ─────────────────────
+// ── Offline queue helpers (per account, organization and role) ─────────────────────
 const OFFLINE_DB   = "newsconseen-offline";
 const OFFLINE_STORE = "pending-requests";
 
-function openOfflineDB() {
+function openOfflineDB(scope) {
+  if (!scope) throw Error("Sign in to use offline storage");
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(OFFLINE_DB, 1);
+    const req = indexedDB.open(OFFLINE_DB + "/" + scope, 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore(OFFLINE_STORE, { keyPath: "id", autoIncrement: true });
     };
@@ -63,9 +65,9 @@ function openOfflineDB() {
   });
 }
 
-async function getOfflineQueue() {
+async function getOfflineQueue(scope) {
   try {
-    const db = await openOfflineDB();
+    const db = await openOfflineDB(scope);
     return new Promise((resolve) => {
       const tx  = db.transaction(OFFLINE_STORE, "readonly");
       const req = tx.objectStore(OFFLINE_STORE).getAll();
@@ -75,28 +77,22 @@ async function getOfflineQueue() {
   } catch { return []; }
 }
 
-async function clearOfflineItem(id) {
+async function changeQueue(scope, update) {
+  const db = await openOfflineDB(scope);
   try {
-    const db = await openOfflineDB();
-    return new Promise((resolve) => {
+    await new Promise((resolve, reject) => {
       const tx = db.transaction(OFFLINE_STORE, "readwrite");
-      tx.objectStore(OFFLINE_STORE).delete(id);
       tx.oncomplete = resolve;
+      tx.onabort = tx.onerror = reject;
+      update(tx.objectStore(OFFLINE_STORE));
     });
-  } catch {}
+  } finally { db.close(); }
 }
-
-async function addToOfflineQueue(url, method, body) {
-  try {
-    const db = await openOfflineDB();
-    return new Promise((resolve, reject) => {
-      const tx    = db.transaction(OFFLINE_STORE, "readwrite");
-      const store = tx.objectStore(OFFLINE_STORE);
-      store.add({ url, method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), timestamp: Date.now() });
-      tx.oncomplete = resolve;
-      tx.onerror    = reject;
-    });
-  } catch {}
+function clearOfflineItem(scope, id) {
+  return changeQueue(scope, store => store.delete(id));
+}
+function addToOfflineQueue(scope, url, method, body) {
+  return changeQueue(scope, store => store.add({url, method, body:JSON.stringify(body), timestamp:Date.now()}));
 }
 
 // ── Priority badge ─────────────────────────────────────────────────────────────
@@ -172,27 +168,29 @@ function TaskCard({ task, onComplete, completing }) {
 
 // ── Complete task sheet ────────────────────────────────────────────────────────
 function CompleteSheet({ task, user, onClose, onDone, isOnline }) {
+  const queueScope = useWorkspace()?.scope;
   const qc = useQueryClient();
   const [outcome, setOutcome] = useState("completed");
   const [notes,   setNotes]   = useState("");
   const [saving,  setSaving]  = useState(false);
 
+  const [saveError, setSaveError] = useState("");
   const submit = async () => {
+    setSaveError("");
     setSaving(true);
-    const payload = { ...task, status: "completed", outcome, notes };
+    const payload = { status: "completed", outcome, outcome_notes: notes };
     try {
       if (isOnline) {
         await dataService.updateRecord("task", task.id, { status: "completed", outcome, outcome_notes: notes }, user, { queryClient: qc });
       } else {
-        await addToOfflineQueue(`/api/entities/Task/${task.id}`, "PATCH", payload);
+        await addToOfflineQueue(queueScope, `/api/entities/Task/${task.id}`, "PATCH", payload);
       }
       onDone(task.id);
+      onClose();
     } catch {
-      await addToOfflineQueue(`/api/entities/Task/${task.id}`, "PATCH", payload);
-      onDone(task.id);
+      setSaveError("Unable to save. Check task status before retrying.");
     } finally {
       setSaving(false);
-      onClose();
     }
   };
 
@@ -235,6 +233,7 @@ function CompleteSheet({ task, user, onClose, onDone, isOnline }) {
             />
           </div>
 
+          {saveError && <p role="alert">{saveError}</p>}
           <button
             onClick={submit}
             disabled={saving}
@@ -568,6 +567,7 @@ function WorkerReportDialog({ target, user, onClose, onSubmitted }) {
 
 // ── Tab: Quick Log ─────────────────────────────────────────────────────────────
 function LogTab({ user, isOnline }) {
+  const queueScope = useWorkspace()?.scope;
   const qc = useQueryClient();
   const [form,   setForm]   = useState({ title: "", task_type: "visit", priority: "normal", notes: "" });
   const [saving, setSaving] = useState(false);
@@ -575,7 +575,9 @@ function LogTab({ user, isOnline }) {
 
   const set = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
 
+  const [saveError, setSaveError] = useState("");
   const submit = async () => {
+    setSaveError("");
     if (!form.title.trim()) return;
     setSaving(true);
     const payload = {
@@ -593,7 +595,7 @@ function LogTab({ user, isOnline }) {
       if (isOnline) {
         await dataService.createRecord("task", payload, user, { queryClient: qc });
       } else {
-        await addToOfflineQueue("/api/entities/Task", "POST", payload);
+        await addToOfflineQueue(queueScope, "/api/entities/Task", "POST", payload);
       }
       setDone(true);
       setTimeout(() => {
@@ -601,9 +603,7 @@ function LogTab({ user, isOnline }) {
         setForm({ title: "", task_type: "visit", priority: "normal", notes: "" });
       }, 2000);
     } catch {
-      await addToOfflineQueue("/api/entities/Task", "POST", payload);
-      setDone(true);
-      setTimeout(() => setDone(false), 2000);
+      setSaveError("Unable to save. Check activity status before retrying.");
     } finally {
       setSaving(false);
     }
@@ -616,7 +616,7 @@ function LogTab({ user, isOnline }) {
           <CheckCircle2 className="w-8 h-8 text-emerald-500" />
         </div>
         <p className="font-bold text-slate-800">Logged{isOnline ? "" : " offline"}!</p>
-        <p className="text-xs text-slate-400">Will sync when{isOnline ? "" : " back online"}.</p>
+        <p className="text-xs text-slate-400">{isOnline ? "Saved." : "Open Sync when connected to submit."}</p>
       </div>
     );
   }
@@ -624,6 +624,7 @@ function LogTab({ user, isOnline }) {
   return (
     <div className="space-y-4">
       <p className="text-sm font-bold text-slate-700">Log a Field Activity</p>
+      {saveError && <p role="alert">{saveError}</p>}
 
       <div>
         <label className="text-xs font-bold text-slate-600 mb-1.5 block">Activity Title *</label>
@@ -696,31 +697,34 @@ function LogTab({ user, isOnline }) {
 }
 
 // ── Tab: Sync ─────────────────────────────────────────────────────────────────
-function SyncTab({ isOnline }) {
+function SyncTab({ isOnline, user }) {
+  const qc = useQueryClient();
+  const queueScope = useWorkspace()?.scope;
   const [queue,   setQueue]   = useState([]);
   const [flushing, setFlushing] = useState(false);
   const [flushed,  setFlushed]  = useState(0);
 
   const reload = useCallback(async () => {
-    setQueue(await getOfflineQueue());
+    setQueue(await getOfflineQueue(queueScope));
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
 
   const flush = async () => {
+    if (!user || !queueScope || flushing) return;
     setFlushing(true);
     let done = 0;
     for (const item of queue) {
       try {
-        const res = await fetch(item.url, {
-          method:  item.method,
-          headers: item.headers,
-          body:    item.body || undefined,
-        });
-        if (res.ok) {
-          await clearOfflineItem(item.id);
-          done++;
-        }
+        const payload = JSON.parse(item.body);
+        const task = /^\/api\/entities\/Task\/([\w-]+)$/.exec(item.url);
+        if (task && item.method === "PATCH") {
+          await dataService.updateRecord("task", task[1], payload, user, {queryClient:qc});
+        } else if (item.url === "/api/entities/Task" && item.method === "POST" && payload.company_id === user?.company_id) {
+          await dataService.createRecord("task", payload, user, {queryClient:qc});
+        } else continue;
+        await clearOfflineItem(queueScope, item.id);
+        done++;
       } catch { /* keep in queue */ }
     }
     setFlushed(done);
@@ -742,8 +746,8 @@ function SyncTab({ isOnline }) {
         </div>
         <p className={`text-xs ${isOnline ? "text-emerald-600" : "text-rose-600"}`}>
           {isOnline
-            ? "All data syncs immediately. Background sync active."
-            : "Entries are saved locally and will sync automatically when you reconnect."}
+            ? "Review pending entries below and submit them when ready."
+            : "Entries are saved locally and can be submitted from Sync when you reconnect."}
         </p>
       </div>
 
@@ -840,13 +844,15 @@ const TABS = [
 
 // ── Main Mobile shell ──────────────────────────────────────────────────────────
 export default function Mobile() {
+  const queueScope = useWorkspace()?.scope;
   const { data: user = null } = useQuery({
     queryKey: ["currentUser"],
     queryFn: () => ncClient.auth.me(),
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeTab,    setActiveTab]    = useState("today");
+  const [activeTab,    setActiveTab]    = useWorkspaceState("Mobile.activeTab","today");
+  usePageContext({tab:activeTab,guide:"Check the active section before submitting changes."});
   const [queueCount,   setQueueCount]   = useState(0);
   const [installDismissed, setInstallDismissed] = useState(
     () => !!localStorage.getItem("mobile_install_dismissed")
@@ -856,21 +862,13 @@ export default function Mobile() {
 
   // Poll offline queue count
   useEffect(() => {
-    const refresh = async () => setQueueCount((await getOfflineQueue()).length);
+    const refresh = async () => setQueueCount((await getOfflineQueue(queueScope)).length);
     refresh();
     const interval = setInterval(refresh, 5000);
     return () => clearInterval(interval);
   }, []);
 
-  // Auto-flush queue when coming back online
-  useEffect(() => {
-    if (isOnline && "serviceWorker" in navigator) {
-      navigator.serviceWorker.ready
-        .then(r => r.sync?.register("newsconseen-sync").catch(() => {}))
-        .catch(() => {});
-    }
-  }, [isOnline]);
-
+  // Reconnect only within the same authenticated session.
   const dismissInstall = () => {
     localStorage.setItem("mobile_install_dismissed", "1");
     setInstallDismissed(true);
@@ -934,7 +932,7 @@ export default function Mobile() {
         {activeTab === "today" && <TodayTab user={user} isOnline={isOnline} />}
         {activeTab === "context" && <MobileGraphTab user={user} />}
         {activeTab === "log"   && <LogTab   user={user} isOnline={isOnline} />}
-        {activeTab === "sync"  && <SyncTab  isOnline={isOnline} />}
+        {activeTab === "sync"  && <SyncTab user={user} isOnline={isOnline} />}
       </div>
 
       {/* Bottom tab bar */}

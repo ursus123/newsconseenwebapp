@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useRef, useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ncClient } from "@/api/ncClient";
@@ -450,7 +451,7 @@ export default function IngestionAgent() {
   const [loading, setLoading]               = useState(false);       // executing the load
   const [runStats, setRunStats]             = useState(null);
   const [runs, setRuns]                     = useState([]);
-  const [showHistory, setShowHistory]       = useState(false);
+  const [showHistory, setShowHistory]       = useWorkspaceState("IngestionAgent.showHistory", false);
   const [scopeMode, setScopeMode]           = useState("company");
   const [selectedEnterpriseId, setSelectedEnterpriseId] = useState("");
   const [adviserMode, setAdviserMode]       = useState("idjwi_only");

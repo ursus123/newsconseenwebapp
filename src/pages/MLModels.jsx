@@ -1,3 +1,4 @@
+import {useWorkspaceState,useWorkspace} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery } from "@tanstack/react-query";
@@ -636,7 +637,8 @@ export default function MLModels() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [expandedModel, setExpandedModel] = useState(null);
+  const deviceScope = useWorkspace()?.scope;
+  const [expandedModel, setExpandedModel] = useWorkspaceState("MLModels.expandedModel", null);
   const [kernels, setKernels] = useState({});
   const [results, setResults] = useState({});
   const [loading, setLoading] = useState({});
@@ -648,7 +650,8 @@ export default function MLModels() {
 
   useEffect(() => {
     if (!currentUser) return;
-    const cid = currentUser.company_id || "default";
+    const cid = deviceScope;
+    if (!cid) return;
 
     // Load custom models
     try {
@@ -666,13 +669,15 @@ export default function MLModels() {
   }, [currentUser?.company_id]);
 
   const saveKernel = (modelId, code) => {
-    const cid = currentUser?.company_id || "default";
+    const cid = deviceScope;
+    if (!cid) return;
     localStorage.setItem(`kernel_${cid}_${modelId}`, code);
-    toast({ title: "Kernel saved", description: "Code saved for this enterprise only." });
+    toast({ title: "Kernel saved", description: "Code saved for this account on this device." });
   };
 
   const resetKernel = (model) => {
-    const cid = currentUser?.company_id || "default";
+    const cid = deviceScope;
+    if (!cid) return;
     localStorage.removeItem(`kernel_${cid}_${model.id}`);
     setKernels(prev => ({ ...prev, [model.id]: model.defaultKernel }));
     toast({ title: "Kernel reset to default" });
@@ -702,7 +707,8 @@ export default function MLModels() {
 
   const saveCustomModel = () => {
     if (!newForm.name.trim()) return;
-    const cid = currentUser?.company_id || "default";
+    const cid = deviceScope;
+    if (!cid) return;
     const model = {
       id: `custom_${Date.now()}`,
       name: newForm.name.trim(),
@@ -741,7 +747,8 @@ export default function MLModels() {
   };
 
   const deleteCustomModel = (modelId) => {
-    const cid = currentUser?.company_id || "default";
+    const cid = deviceScope;
+    if (!cid) return;
     const updated = customModels.filter(m => m.id !== modelId);
     setCustomModels(updated);
     localStorage.setItem(`custom_models_${cid}`, JSON.stringify(updated));

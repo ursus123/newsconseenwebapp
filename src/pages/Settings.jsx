@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -576,7 +577,7 @@ export default function Settings() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeTab, setActiveTab] = useState(() => {
+  const [activeTab, setActiveTab] = useWorkspaceState("Settings.tab",() => {
     const h = window.location.hash.replace("#", "");
     return ALL_TABS.find((t) => t.id === h)?.id || "profile";
   });

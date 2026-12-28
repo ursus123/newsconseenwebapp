@@ -1,9 +1,7 @@
 // Newsconseen OS — Service Worker
-// Handles: static caching, API response caching, background sync, push notifications
-
-const APP_CACHE    = "newsconseen-app-v1";
-const DATA_CACHE   = "newsconseen-data-v1";
-const SYNC_TAG     = "newsconseen-sync";
+// Cache only the public shell and versioned static assets. Offline writes
+// belong to the authenticated workspace, never to an origin-wide worker.
+const APP_CACHE = "newsconseen-app-v2";
 
 // Static assets to pre-cache on install
 const STATIC_ASSETS = [
@@ -13,18 +11,6 @@ const STATIC_ASSETS = [
   "/src/main.jsx",
 ];
 
-// API paths whose GET responses we cache for offline use
-const CACHEABLE_API_PATTERNS = [
-  /\/api\/entities\/Enterprise/,
-  /\/api\/entities\/Person/,
-  /\/api\/entities\/Task/,
-  /\/api\/entities\/Transaction/,
-  /\/api\/entities\/Relationship/,
-  /\/api\/entities\/Product/,
-  /\/api\/entities\/Service/,
-];
-
-// ── Install ───────────────────────────────────────────────────────────────────
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(APP_CACHE).then((cache) => {
@@ -41,7 +27,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter(k => k !== APP_CACHE && k !== DATA_CACHE)
+          .filter(k => k === "newsconseen-data-v1" || k === "newsconseen-app-v1")
           .map(k => caches.delete(k))
       )
     )
@@ -54,27 +40,7 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Only handle GET requests for caching
-  if (request.method !== "GET") {
-    // Queue POST/PATCH/DELETE for background sync when offline
-    if (!navigator.onLine) {
-      event.respondWith(
-        queueOfflineRequest(request).then(() =>
-          new Response(JSON.stringify({ queued: true, offline: true }), {
-            headers: { "Content-Type": "application/json" },
-          })
-        )
-      );
-    }
-    return;
-  }
-
-  // API data: stale-while-revalidate
-  const isApiCall = CACHEABLE_API_PATTERNS.some(p => p.test(url.pathname + url.search));
-  if (isApiCall) {
-    event.respondWith(staleWhileRevalidate(request, DATA_CACHE));
-    return;
-  }
+  if (request.method !== "GET" || url.origin !== self.location.origin || request.headers.has("Authorization") || url.pathname.startsWith("/api/")) return;
 
   // Navigation requests: network-first, fall back to cached index.html
   if (request.mode === "navigate") {
@@ -87,7 +53,9 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Static assets: cache-first
-  event.respondWith(cacheFirst(request, APP_CACHE));
+  if (url.pathname.startsWith("/assets/") && !url.search && ["script", "style", "font", "image"].includes(request.destination)) {
+    event.respondWith(cacheFirst(request, APP_CACHE));
+  }
 });
 
 // ── Strategies ────────────────────────────────────────────────────────────────
@@ -106,92 +74,7 @@ async function cacheFirst(request, cacheName) {
   }
 }
 
-async function staleWhileRevalidate(request, cacheName) {
-  const cache  = await caches.open(cacheName);
-  const cached = await cache.match(request);
-
-  const fetchPromise = fetch(request).then((response) => {
-    if (response.ok) cache.put(request, response.clone());
-    return response;
-  }).catch(() => null);
-
-  return cached || (await fetchPromise) || new Response(
-    JSON.stringify({ error: "offline", cached: false }),
-    { status: 503, headers: { "Content-Type": "application/json" } }
-  );
-}
-
-// ── Offline request queue (IndexedDB) ─────────────────────────────────────────
-const DB_NAME    = "newsconseen-offline";
-const DB_VERSION = 1;
-const STORE_NAME = "pending-requests";
-
-function openDB() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      req.result.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror   = () => reject(req.error);
-  });
-}
-
-async function queueOfflineRequest(request) {
-  const db = await openDB();
-  const body = await request.clone().text();
-  return new Promise((resolve, reject) => {
-    const tx    = db.transaction(STORE_NAME, "readwrite");
-    const store = tx.objectStore(STORE_NAME);
-    store.add({
-      url:       request.url,
-      method:    request.method,
-      headers:   Object.fromEntries(request.headers.entries()),
-      body,
-      timestamp: Date.now(),
-    });
-    tx.oncomplete = resolve;
-    tx.onerror    = reject;
-  });
-}
-
-async function flushOfflineQueue() {
-  const db = await openDB();
-  const tx    = db.transaction(STORE_NAME, "readwrite");
-  const store = tx.objectStore(STORE_NAME);
-  const items = await new Promise((res, rej) => {
-    const req = store.getAll();
-    req.onsuccess = () => res(req.result);
-    req.onerror   = rej;
-  });
-
-  for (const item of items) {
-    try {
-      await fetch(item.url, {
-        method:  item.method,
-        headers: item.headers,
-        body:    item.body || undefined,
-      });
-      // On success, remove from queue
-      await new Promise((res, rej) => {
-        const del = store.delete(item.id);
-        del.onsuccess = res;
-        del.onerror   = rej;
-      });
-    } catch {
-      // Keep in queue; will retry next sync
-    }
-  }
-}
-
-// ── Background Sync ───────────────────────────────────────────────────────────
-self.addEventListener("sync", (event) => {
-  if (event.tag === SYNC_TAG) {
-    event.waitUntil(flushOfflineQueue());
-  }
-});
-
-// ── Push Notifications ────────────────────────────────────────────────────────
+// Push notifications
 self.addEventListener("push", (event) => {
   let data = { title: "Newsconseen", body: "You have a new notification.", appId: "system" };
   try { data = { ...data, ...event.data.json() }; } catch {}

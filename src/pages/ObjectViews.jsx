@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ncClient } from "@/api/ncClient";
@@ -789,7 +790,7 @@ export default function ObjectViews() {
   const [editingView, setEditingView] = useState(null);
   const [showNewModal, setShowNewModal] = useState(false);
   const [activeType, setActiveType]   = useState("All");
-  const [search, setSearch]           = useState("");
+  const [search, setSearch]           = useWorkspaceState("ObjectViews.search", "");
 
   React.useEffect(() => {
     if (!currentUser) return;

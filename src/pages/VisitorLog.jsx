@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,8 +42,8 @@ export default function VisitorLog() {
     staleTime: 0, refetchOnMount: "always",
   });
 
-  const [tab,    setTab]    = useState("sign_in");
-  const [form,   setForm]   = useState(EMPTY);
+  const [tab,    setTab]    = useWorkspaceState("VisitorLog.tab","sign_in");
+  const [form,   setForm]   = useWorkspaceState("VisitorLog.form",EMPTY);
   const [saving, setSaving] = useState(false);
   const [toast,  setToast]  = useState(null);
 

@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo, useEffect } from "react";
 import { TYPE_ALIASES } from "@/utils/typeAliases";
 import { ncClient } from "@/api/ncClient";
@@ -194,11 +195,11 @@ export default function People() {
   const [importOpen, setImportOpen]   = useState(false);
   const [editing, setEditing]         = useState(null);
   const [deleting, setDeleting]       = useState(null);
-  const [search, setSearch]           = useState("");
-  const [groupBy, setGroupBy]         = useState("none");
-  const [sortBy, setSortBy]           = useState("created_date_desc");
+  const [search, setSearch]           = useWorkspaceState("People.search", "");
+  const [groupBy, setGroupBy]         = useWorkspaceState("People.groupBy", "none", true);
+  const [sortBy, setSortBy]           = useWorkspaceState("People.sortBy", "created_date_desc", true);
   const [filters, setFilters]         = useState({ status: "", availability_status: "", person_type: "", country: "", primary_role: "" });
-  const [activeTypeTab, setActiveTypeTab] = useState("all");
+  const [activeTypeTab, setActiveTypeTab] = useWorkspaceState("People.activeTypeTab", "all", true);
   const { data: currentUser = null } = useQuery({
     queryKey: ["currentUser"],
     queryFn: () => ncClient.auth.me(),

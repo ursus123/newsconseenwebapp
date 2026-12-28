@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -193,9 +194,9 @@ export default function Products() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeTab, setActiveTab] = useWorkspaceState("Products.activeTab", "all", true);
   const [recalls, setRecalls] = useState({});
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useWorkspaceState("Products.search", "");
   const [filters, setFilters] = useState({ status: "", item_type: "", category: "" });
   const [selectedIds, setSelectedIds] = useState([]);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);

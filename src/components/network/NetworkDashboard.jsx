@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import CytoscapeNetworkGraph from "./CytoscapeNetworkGraph";
@@ -150,7 +151,7 @@ function MemberRow({ member, rank, showMetric }) {
 // Main NetworkDashboard
 // ----------------------------------------------------------
 export default function NetworkDashboard({ networkId, currentUser }) {
-  const [activeTab, setActiveTab] = useState("overview"); // overview | members | alerts | graph
+  const [activeTab, setActiveTab] = useWorkspaceState("NetworkDashboard.activeTab", "overview"); // overview | members | alerts | graph
 
   const nid = networkId || currentUser?.network_company_id;
 

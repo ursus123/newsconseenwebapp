@@ -3,6 +3,7 @@ let store = {}; // { tableName: { rows: [], columns: [], uploadedAt: Date } }
 let listeners = [];
 
 export const UploadedDataStore = {
+  reset: () => { store = {}; listeners = []; },
   get: (name) => store[name],
   getAll: () => ({ ...store }),
   set: (name, data) => {

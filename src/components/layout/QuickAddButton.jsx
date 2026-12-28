@@ -137,15 +137,15 @@ export default function QuickAddButton({ currentUser }) {
     <>
       {/* Floating Action Button */}
       <button
-        onClick={() => setOpen(true)}
-        title="Add a record with AI"
+        onClick={() => window.dispatchEvent(new CustomEvent("open-idjwi-panel"))}
+        title="Idjwi Chat"
         className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-4 py-3 rounded-2xl
                    bg-emerald-600 hover:bg-emerald-700 text-white shadow-xl shadow-emerald-500/30
                    transition-all hover:scale-105 hover:shadow-2xl hover:shadow-emerald-500/40
                    text-sm font-semibold"
       >
         <Sparkles className="w-4 h-4" />
-        Add with AI
+        Idjwi Chat
       </button>
 
       {/* Dialog backdrop */}

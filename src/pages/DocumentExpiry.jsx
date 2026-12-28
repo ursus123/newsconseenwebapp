@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useMemo } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -65,8 +66,8 @@ export default function DocumentExpiry() {
     staleTime: 0, refetchOnMount: "always",
   });
 
-  const [tab,    setTab]    = useState("dashboard");
-  const [form,   setForm]   = useState(EMPTY);
+  const [tab,    setTab]    = useWorkspaceState("DocumentExpiry.tab","dashboard");
+  const [form,   setForm]   = useWorkspaceState("DocumentExpiry.form",EMPTY);
   const [saving, setSaving] = useState(false);
   const [toast,  setToast]  = useState(null);
 

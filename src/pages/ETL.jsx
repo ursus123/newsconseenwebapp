@@ -1,4 +1,14 @@
-import { snapshotInsert, readSnapshot, readTable } from "@/services/etlBatches";
+import {
+  useWorkspace,
+  usePageContext,
+  useWorkspaceState,
+  when,
+} from "@/workspace/WorkspaceCore";
+import { usePipelineDraft } from "@/workspace/usePipelineDraft";
+import { verificationStatus } from "@/workspace/core";
+import { snapshotInsert, readTable } from "@/services/etlBatches";
+import { inspectionLink, resolveAsset } from "@/workspace/asset";
+import { Link } from "react-router-dom";
 import { MAX_BYTES, BATCH_ROWS } from "@/services/etlLimits";
 import Lineage from "@/components/pipelines/Lineage";
 import Automation from "@/components/pipelines/Automation";
@@ -100,8 +110,9 @@ export default function ETL() {
   return <Access />;
 }
 function Access({ reports, onBack }) {
+  const w = useWorkspace();
   const access = useQuery({
-    queryKey: ["etl-access", reports],
+    queryKey: ["etl-access", reports, w?.scope],
     queryFn: profile,
     retry: false,
     gcTime: 0,
@@ -121,8 +132,45 @@ function Access({ reports, onBack }) {
 }
 
 function Workspace({ company, reports }) {
-  const [tab, setTab] = useState(reports ? "Published datasets" : "Builder");
-  const [config, setConfig] = useState(initial);
+  const w = useWorkspace();
+  const [tab, setTab] = useWorkspaceState(
+    reports ? "published.tab" : "etl.tab",
+    reports ? "Published datasets" : "Builder",
+    !reports,
+  );
+  const { config, setConfig, replace, controls } = usePipelineDraft(
+    initial,
+    company,
+    reports,
+    () => {
+      setPreview(null);
+      setResults([]);
+      setExecution({});
+      setVersionId(null);
+      setView({});
+      resetInputs();
+    },
+  );
+  const [view, setView] = useWorkspaceState("etl.view", {}, true);
+  const [lastSnapshot, setLastSnapshot] = useWorkspaceState(
+    "etl.lastSnapshot",
+    null,
+    true,
+  );
+  const [proposal, setProposal] = useState(null);
+  const [guide, setGuide] = useState(false);
+  const [versionId, setVersionId] = useWorkspaceState("etl.version", null);
+  const activity = (id) =>
+    id ? w?.recent.find((i) => i.resourceId === id) : null;
+  const record = (action, id, kind) => {
+    if (!reports && id) w?.track(action, id, kind, "ETL");
+  };
+  function switchGraph(next, id = null) {
+    replace(next);
+    setVersionId(id);
+    setView({});
+    resetInputs();
+  }
   const [preview, setPreview] = useState(null);
   const [files, setFiles] = useState({});
   const [samples, setSamples] = useState({});
@@ -135,10 +183,15 @@ function Workspace({ company, reports }) {
   React.useEffect(() => {
     if (preview || message) pane.current?.scrollIntoView({ block: "nearest" });
   }, [preview, message]);
-  const [outputName, setOutputName] = useState("");
+  const [outputName, setOutputName] = useWorkspaceState("etl.output", "");
   const [session, setSession] = useState(0);
   function resetInputs() {
     setSession((s) => s + 1);
+    setPreview(null);
+    setExecution({});
+    setResults([]);
+    setProposal(null);
+    setOutputName("");
     setFiles({});
     setSamples({});
 
@@ -158,12 +211,12 @@ function Workspace({ company, reports }) {
     }
   }
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useWorkspaceState("etl.filter", "");
   const notebooks = Object.values(NotebookStore.getAll()).filter(
     (n) => n.type === "python",
   );
   const catalog = useQuery({
-    queryKey: ["etl-assets", company, reports],
+    queryKey: ["etl-assets", company, reports, w?.scope],
     retry: false,
     queryFn: () =>
       checked(
@@ -197,26 +250,9 @@ function Workspace({ company, reports }) {
       : tab === "Monitoring"
         ? assets
         : datasets;
-  const asset = async (id) =>
-    readSnapshot(
-      await checked(
-        supabase
-          .from("etl_assets")
-          .select("*")
-          .eq("company_id", company)
-          .eq("id", id)
-          .single(),
-      ),
-      (ids) =>
-        checked(
-          supabase
-            .from("etl_assets")
-            .select("*")
-            .eq("company_id", company)
-            .in("id", ids),
-        ),
-    );
+  const asset = (id) => resolveAsset(supabase, company, id);
   const update = (patch) => {
+    setVersionId(null);
     setConfig((old) => ({ ...old, ...patch }));
     setPreview(null);
     setExecution({});
@@ -338,6 +374,7 @@ function Workspace({ company, reports }) {
     }
     if (!Object.hasOwn(sources, key)) {
       const source = await asset(key);
+      record("used", key, source.kind);
       capture(snapshotEvidence(source));
       return validateRows(source.records);
     }
@@ -427,7 +464,9 @@ function Workspace({ company, reports }) {
     setResults([]);
     runController.current = new AbortController();
     try {
+      if (!stop) record("executed", versionId, "pipeline");
       const output = await evaluate(stop, responses.current);
+      if (!stop) record("succeeded", versionId, "pipeline");
       setResults(output);
       choose(output.at(-1));
     } finally {
@@ -510,6 +549,10 @@ function Workspace({ company, reports }) {
           .insert(insert)
           .select("id,created_at,author"),
       );
+      if (kind === "pipeline") {
+        setVersionId(saved[0].id);
+        record("saved", saved[0].id, kind);
+      }
       if (kind !== "pipeline") {
         const root = Array.isArray(insert)
           ? saved.find((row) => row.id === insert[0].id)
@@ -525,6 +568,7 @@ function Workspace({ company, reports }) {
       }
     }
     if (kind !== "pipeline") {
+      record("saved", receipt.snapshotId, kind);
       const done = { ...preview, loaded: true, receipt };
       setResults((old) => old.map((r) => (r.id === done.id ? done : r)));
       setPreview(done);
@@ -550,10 +594,11 @@ function Workspace({ company, reports }) {
   }
   async function open(id, expandLineage = false) {
     const item = await asset(id);
+    record("opened", id, item.kind);
+    if (item.kind !== "pipeline") setLastSnapshot(id);
     if (item.kind === "pipeline") {
       navigate("Builder");
-      setConfig(restorePipeline(item.definition));
-      resetInputs();
+      switchGraph(restorePipeline(item.definition), id);
     } else {
       const { provenance, ...receipt } = savedEvidence(item);
       setPreview({
@@ -565,8 +610,120 @@ function Workspace({ company, reports }) {
       });
     }
   }
+  const selectedNode =
+    tab === "Builder" ? config.nodes.find((n) => n.id === view.selected) : null;
+  const snapshotId =
+    preview?.receipt?.snapshotId ||
+    (selectedNode?.data?.source &&
+      datasets.find((d) => d.id === selectedNode.data.source)?.id) ||
+    config.nodes.find((n) => n.data.kind === "snapshot")?.data.source;
+  const previous = activity(snapshotId);
+  const current = assets.find((a) => a.id === snapshotId);
+  const evidence = snapshotId
+    ? [
+        current ? "Saved " + when(current.created_at) : "",
+        verificationStatus(previous),
+        previous?.verified
+          ? "Last successful check " + when(previous.verified)
+          : "",
+        previous?.used ? "Last used " + when(previous.used) : "",
+      ]
+        .filter(Boolean)
+        .join(". ")
+    : "";
+  usePageContext({
+    tab,
+    component: selectedNode?.data.kind,
+    resourceId: snapshotId || versionId,
+    kind: snapshotId ? "snapshot" : "pipeline",
+    label: preview?.title || current?.name || config.name,
+    rows: preview?.rows?.length ?? current?.row_count,
+    evidence,
+    guide: snapshotId
+      ? "Review the source and profile columns, missing values and duplicates before transforming. A checksum only verifies integrity."
+      : "Choose a source, connect a transformation and preview before approving a load.",
+  });
+  React.useEffect(() => {
+    if (reports || !w?.pending?.resourceId || w.pending.page !== "ETL") return;
+    const target = w.pending;
+    w.setPending(null);
+    if (target.kind !== "pipeline") navigate("Data Warehouse");
+    action(() => open(target.resourceId, true));
+  }, [w?.pending]);
+  React.useEffect(() => {
+    if (reports) return;
+    function assist(event) {
+      if (event.detail === "guide") setGuide(true);
+      if (event.detail === "draft" && snapshotId) setProposal(snapshotId);
+    }
+    window.addEventListener("workspace-etl", assist);
+    return () => window.removeEventListener("workspace-etl", assist);
+  }, [snapshotId, reports]);
   return (
     <>
+      {!reports && tab === "Builder" && controls}
+      {!reports && tab === "Data Warehouse" && lastSnapshot && !preview && (
+        <button
+          disabled={busy}
+          onClick={() => action(() => open(lastSnapshot, true))}
+        >
+          Resume last snapshot &middot; {lastSnapshot.slice(0, 8)}
+        </button>
+      )}
+      {guide && (
+        <section role="status">
+          <strong>Connect your steps</strong>
+          <p>
+            Open Builder. Drag the right circle of Saved dataset to the left
+            circle of Python notebook. Connect its output to Data Warehouse. You
+            can also drop the notebook on the line. Run preview before approving
+            a load.
+          </p>
+          <button
+            onClick={() => {
+              navigate("Builder");
+              document.querySelector(".flow-board")?.focus();
+            }}
+          >
+            Show builder
+          </button>{" "}
+          <button onClick={() => setGuide(false)}>Dismiss</button>
+        </section>
+      )}
+      {proposal && (
+        <section>
+          <strong>Review transformation draft</strong>
+          <p>
+            Snapshot {proposal.slice(0, 8)} &rarr; Python notebook &rarr; Data
+            Warehouse. This replaces the current draft. Save a version first if
+            needed. No records will be loaded.
+          </p>
+          <button
+            disabled={busy}
+            onClick={() =>
+              action(async () => {
+                if ((await profile()) !== company)
+                  throw Error("Workspace access changed");
+                const item = await asset(proposal);
+                if (!["raw", "warehouse", "report"].includes(item.kind))
+                  throw Error("Choose a saved dataset");
+                switchGraph(
+                  pipeline(item.name + " - Transformation", [
+                    ["snapshot", { source: item.id, caption: item.name }],
+                    ["Python"],
+                    ["warehouse"],
+                  ]),
+                );
+                setProposal(null);
+                navigate("Builder");
+              })
+            }
+          >
+            Apply draft
+          </button>{" "}
+          <button onClick={() => setProposal(null)}>Cancel</button>
+        </section>
+      )}
       <header>
         <div>
           <small>INTELLIGENCE / DATA OPERATIONS</small>
@@ -577,8 +734,7 @@ function Workspace({ company, reports }) {
             disabled={busy}
             onClick={() => {
               navigate("Builder");
-              setConfig(initial);
-              resetInputs();
+              switchGraph(initial);
             }}
           >
             + New pipeline
@@ -628,9 +784,8 @@ function Workspace({ company, reports }) {
               )
                 return;
               navigate("Builder");
-              resetInputs();
+              switchGraph(next);
               setSamples({ [next.nodes[0].id]: { rows, name } });
-              setConfig(next);
             }}
           />
         </>
@@ -666,6 +821,8 @@ function Workspace({ company, reports }) {
             setFiles(copy);
             setSamples(copy);
           }}
+          workspaceView={view}
+          onWorkspaceView={(patch) => setView((old) => ({ ...old, ...patch }))}
           graph={config}
           execution={execution}
           inputFor={inputFor}
@@ -714,9 +871,8 @@ function Workspace({ company, reports }) {
                       action(async () => {
                         const next = legacyPipeline(old);
                         navigate("Builder");
-                        resetInputs();
+                        switchGraph(next);
                         setLegacyReview(true);
-                        setConfig(next);
                       })
                     }
                   >
@@ -758,7 +914,35 @@ function Workspace({ company, reports }) {
                     {labels[a.kind]} · {a.row_count} rows
                   </span>
                   <span>{a.source}</span>
-                  <time>{new Date(a.created_at).toLocaleString()}</time>
+                  <div className="grid text-xs gap-1">
+                    <time>Created {when(a.created_at)}</time>
+                    {!reports && (
+                      <>
+                        <span>
+                          Last opened by me {when(activity(a.id)?.opened)}
+                        </span>
+                        <span>
+                          Last used by me{" "}
+                          {when(
+                            a.kind === "pipeline"
+                              ? activity(a.id)?.executed
+                              : activity(a.id)?.used,
+                          )}
+                        </span>
+                        {a.kind === "pipeline" ? (
+                          <span>
+                            Last successful preview{" "}
+                            {when(activity(a.id)?.succeeded)}
+                          </span>
+                        ) : (
+                          <span>
+                            {verificationStatus(activity(a.id))} &middot;{" "}
+                            {when(activity(a.id)?.verified)}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
                   {a.kind !== "pipeline" && (
                     <button
                       disabled={busy}
@@ -768,11 +952,14 @@ function Workspace({ company, reports }) {
                     </button>
                   )}
                   {!reports && datasets.includes(a) && (
+                    <Link to={inspectionLink(a)}>Inspect in Query Builder</Link>
+                  )}
+                  {!reports && datasets.includes(a) && (
                     <button
                       disabled={busy}
                       onClick={() => {
                         navigate("Builder");
-                        setConfig(
+                        switchGraph(
                           pipeline(a.name, [
                             ["snapshot", { source: a.id, caption: a.name }],
                             ["warehouse"],
@@ -847,6 +1034,9 @@ function Workspace({ company, reports }) {
                 preview.expandLineage,
               ].join("/")}
               preview={preview}
+              onVerify={(id, ok) =>
+                record(ok ? "verified" : "failed", id, "snapshot")
+              }
               loadParent={loadParent}
             />
           )}

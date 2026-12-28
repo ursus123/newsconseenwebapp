@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -777,7 +778,7 @@ function AdminDashboard({ user }) {
 
   const [showPersonalizer, setShowPersonalizer] = useState(false);
   const [visibleCards, setVisibleCards]         = useState(loadVisibleCards);
-  const [dateRange, setDateRange] = useState(() => {
+  const [dateRange, setDateRange] = useWorkspaceState("dashboard.range",() => {
     const end = new Date();
     const start = subDays(end, 30);
     return {

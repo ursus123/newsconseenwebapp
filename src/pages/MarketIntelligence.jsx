@@ -1,3 +1,4 @@
+import {useWorkspaceState,useWorkspace} from "@/workspace/WorkspaceCore";
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import IntelligenceHub from "@/components/marketintelligence/IntelligenceHub";
 
@@ -590,7 +591,8 @@ export default function MarketIntelligence() {
     refetchOnMount: "always",
   });
   const listFn = useEntityListFn(currentUser);
-  const [pageMode, setPageMode]               = useState("overview"); // "overview" | "activity" | "intelligence" | "actions" | "research"
+  const deviceScope = useWorkspace()?.scope;
+  const [pageMode, setPageMode]               = useWorkspaceState("MarketIntelligence.pageMode", "overview"); // "overview" | "activity" | "intelligence" | "actions" | "research"
   const [enrichRunning, setEnrichRunning]     = useState(false);
   const [params, setParams]                   = useState({ location: "", businessType: "home_healthcare", radiusKm: 30 });
   const [running, setRunning]                 = useState(false);
@@ -600,7 +602,7 @@ export default function MarketIntelligence() {
   const [history, setHistory]                 = useState([]);
   const [queryLog, setQueryLog]               = useState([]);
   const [showQueries, setShowQueries]         = useState(false);
-  const [showSidebar, setShowSidebar]         = useState(true);
+  const [showSidebar, setShowSidebar]         = useWorkspaceState("MarketIntelligence.showSidebar", true);
   const [editingQuery, setEditingQuery]       = useState(null);
   const [showQueryEditor, setShowQueryEditor] = useState(false);
   const [operationalContext, setOperationalContext] = useState(null);
@@ -609,7 +611,7 @@ export default function MarketIntelligence() {
 
   useEffect(() => {
     if (!currentUser?.email) return;
-    const saved = localStorage.getItem(`${HISTORY_KEY_PREFIX}${currentUser.email}`);
+    const saved = localStorage.getItem(`${HISTORY_KEY_PREFIX}${deviceScope}`);
     if (saved) setHistory(JSON.parse(saved));
   }, [currentUser?.email]);
 
@@ -762,7 +764,7 @@ export default function MarketIntelligence() {
   const saveToHistory = useCallback((location, businessType, score) => {
     if (!currentUser?.email) return;
     const entry   = { location, businessType, score, ts: Date.now() };
-    const key     = `${HISTORY_KEY_PREFIX}${currentUser.email}`;
+    const key     = `${HISTORY_KEY_PREFIX}${deviceScope}`;
     const existing = JSON.parse(localStorage.getItem(key) || "[]");
     const updated  = [entry, ...existing.filter(e => !(e.location === location && e.businessType === businessType))].slice(0, 5);
     localStorage.setItem(key, JSON.stringify(updated));

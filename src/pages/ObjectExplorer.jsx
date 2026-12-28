@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 /**
  * Object Explorer
  *
@@ -1268,17 +1269,17 @@ export default function ObjectExplorer() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [mode, setMode]               = useState("schema");    // "schema" | "live" | "3d" | "search"
-  const [query, setQuery]             = useState("");
+  const [mode, setMode]               = useWorkspaceState("ObjectExplorer.mode","schema");    // "schema" | "live" | "3d" | "search"
+  const [query, setQuery]             = useWorkspaceState("ObjectExplorer.query","");
   const [loading, setLoading]         = useState(false);
   const [allObjects, setAllObjects]   = useState({});
   const [loaded, setLoaded]           = useState(false);
-  const [selectedType, setSelectedType]   = useState("all");
+  const [selectedType, setSelectedType]   = useWorkspaceState("ObjectExplorer.selectedType","all");
   // Graph mode selection: { type: "entity"|"record", ... } or null
   const [graphSelection, setGraphSelection]   = useState(null);
   // Search mode selection
-  const [searchObject, setSearchObject]       = useState(null);
-  const [searchTypeDef, setSearchTypeDef]     = useState(null);
+  const [searchObject, setSearchObject]       = useWorkspaceState("ObjectExplorer.searchObject",null);
+  const [searchTypeDef, setSearchTypeDef]     = useWorkspaceState("ObjectExplorer.searchTypeDef",null);
   // Data quality report
   const [dqScores, setDqScores] = useState({});
   const [dqIssues, setDqIssues] = useState([]);

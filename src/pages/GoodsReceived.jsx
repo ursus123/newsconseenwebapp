@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,8 +54,8 @@ export default function GoodsReceived() {
     staleTime: 60_000,
   });
 
-  const [tab,    setTab]    = useState("new");
-  const [form,   setForm]   = useState(EMPTY);
+  const [tab,    setTab]    = useWorkspaceState("GoodsReceived.tab","new");
+  const [form,   setForm]   = useWorkspaceState("GoodsReceived.form",EMPTY);
   const [saving, setSaving] = useState(false);
   const [toast,  setToast]  = useState(null);
 

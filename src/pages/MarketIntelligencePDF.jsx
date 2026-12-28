@@ -1,3 +1,4 @@
+import {useWorkspaceState} from "@/workspace/WorkspaceCore";
 import React, { useState, useRef } from "react";
 import { ncClient } from "@/api/ncClient";
 import { useQuery } from "@tanstack/react-query";
@@ -51,7 +52,7 @@ export default function MarketIntelligencePDF() {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const [selectedReport, setSelectedReport] = useState(null);
+  const [reportId, setReportId] = useWorkspaceState("MarketIntelligencePDF.report", null);
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
   const reportRef = useRef(null);
@@ -76,6 +77,7 @@ export default function MarketIntelligencePDF() {
   });
 
   // Parse section text into structured data
+  const selectedReport = reports.find(r => r.id === reportId);
   const parseReport = (report) => {
     const sections = report.sections || [];
     const result = { title: report.title, description: report.description };
@@ -214,7 +216,7 @@ export default function MarketIntelligencePDF() {
                 return (
                   <button
                     key={r.id}
-                    onClick={() => setSelectedReport(r)}
+                    onClick={() => setReportId(r.id)}
                     className={`text-left rounded-2xl border-2 p-4 transition-all hover:shadow-md ${active ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-white hover:border-slate-300"}`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-2">
